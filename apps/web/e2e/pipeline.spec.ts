@@ -10,7 +10,7 @@ import {
   TOTAL_BUGGY,
   TOTAL_FIXED,
 } from './support/pull-request';
-import { mock, MOCK_URL, rootEnv, startWorker, waitFor, type RunningWorker } from './support/services';
+import { mock, MOCK_URL, startWorker, waitFor, type RunningWorker } from './support/services';
 
 /**
  * The whole product against the mock GitHub: install → PR reviewed (check,
@@ -243,7 +243,7 @@ test('uninstalling the app deletes the installation, repos, PRs, reviews and fin
     Number(
       execFileSync(
         'psql',
-        [rootEnv().DATABASE_URL!, '-tAc', `SELECT count(*) FROM "${table}" WHERE ${where}`],
+        [process.env.DATABASE_URL!, '-tAc', `SELECT count(*) FROM "${table}" WHERE ${where}`],
         {
           encoding: 'utf8',
         },

@@ -10,6 +10,7 @@ import { computeScore, callCostUsd } from '@revo/review';
 import { DEFAULT_REPO_SETTINGS, type ModelId, type PrState, type Severity } from '@revo/shared';
 import { createPrismaClient } from '../../src/client';
 import { freeTierUsageEntry } from '../../src/free-tier';
+import { assertSeedTarget } from '../../src/seed-guard';
 import type { Prisma } from '../../src/generated/prisma/client';
 import {
   DEMO_ACCESS,
@@ -30,6 +31,9 @@ import {
   type RejectedTemplate,
   type RepoKey,
 } from './templates';
+
+// Scratch databases only (revo_rate, revo_test, revo_shots or REVO_SEED_ALLOW): the seed wipes Revo's tables.
+assertSeedTarget(process.env.DATABASE_URL);
 
 if (process.env.NODE_ENV === 'production') {
   console.error('Refusing to seed demo data in production.');

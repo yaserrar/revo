@@ -15,6 +15,8 @@ export default defineConfig({
       LOG_LEVEL: 'silent',
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://user@localhost:5433/revo_test',
       AUTH_SECRET: 'test-secret-test-secret-test-secret-00',
+      // Tests expect the default (off), whatever the machine's .env enables for local use.
+      REVO_ALLOW_CLAUDE_SUBSCRIPTION: '',
     },
   },
   resolve: {
