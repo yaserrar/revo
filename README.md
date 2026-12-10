@@ -129,10 +129,16 @@ pnpm install
 pnpm setup:local            # writes .env: mock GitHub, fake engine, fresh secrets, Postgres on 5433, Redis db 7
 #   Homebrew Postgres:  pnpm setup:local --database-url postgresql://$USER@localhost:5432/revo_dev
 #   other Redis:        add --redis-url redis://host:port/db
-pnpm db:migrate && pnpm db:seed   # creates revo_dev, then fills it with demo data
+pnpm db:migrate             # creates revo_dev and applies the migrations
+REVO_SEED_ALLOW=<your new database> pnpm db:seed   # demo data; wipes that database first
 pnpm mock:github            # terminal 1: mock GitHub on :4830 (sign-in, App API, webhooks)
 pnpm dev                    # terminal 2: web on :3830 + worker
 ```
+
+The seed wipes the database it fills, so it refuses any database that is not a scratch one
+(`revo_rate`, `revo_test`, `revo_shots`) unless you name it in `REVO_SEED_ALLOW`: the name at the end of
+`DATABASE_URL` in the `.env` that `setup:local` just wrote. Only do that for a database you created a
+minute ago and that holds nothing you need; never once it has real data.
 
 Open http://localhost:3830 and **Sign in with GitHub**: the mock signs you in as `maya-chen`, who
 sees the seeded `northwind-labs` repos. To see a review happen, open a PR through the mock:
@@ -180,11 +186,21 @@ pnpm review:local --diff /tmp/change.patch --repo /path/to/your/repo --engine cl
 ```sh
 pnpm check                  # typecheck + lint + unit/integration tests in every package (needs Postgres + Redis)
 pnpm db:test:prepare        # once: migrations on revo_test
-pnpm test:e2e               # production build + Playwright (Chrome, headless) against the mock GitHub
+pnpm test:e2e               # production build + Playwright (Chrome, headless) against the mock GitHub, on revo_rate
 pnpm test:claude            # one PR through the real Claude API (needs ANTHROPIC_API_KEY; a few cents)
 ```
 
-The end-to-end suite starts the mock GitHub and `next start` on 3831, and its own worker. It covers
+The end-to-end suite runs on a scratch database (`E2E_DATABASE_URL`, default `revo_rate`; it refuses
+anything but `revo_rate`, `revo_test` and `revo_shots`), so prepare it once:
+
+```sh
+createdb -h localhost -p 5433 revo_rate
+E2E_DATABASE_URL=postgresql://$USER@localhost:5433/revo_rate node packages/db/scripts/migrate-scratch.mjs
+DATABASE_URL=postgresql://$USER@localhost:5433/revo_rate pnpm db:seed
+```
+
+It starts the mock GitHub and `next start` on 3831 (both pointed at the mock, whatever `.env` says),
+and its own worker. It covers
 sign-in, the dashboard pages, access limits, and the whole product flow: install → a buggy PR gets
 a red check, one summary comment and inline comments → feedback moves precision → a new model and
 ignored files change the next review → a fix edits the same comment with "Previous review: … → 100"

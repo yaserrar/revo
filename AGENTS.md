@@ -83,7 +83,7 @@ pnpm dev               # web (3830) + worker
 pnpm check             # turbo: typecheck + lint + test, every package
 pnpm build             # turbo build (web + worker)
 pnpm db:migrate        # prisma migrate dev (revo_dev)
-pnpm db:seed           # wipe + demo data (northwind-labs, 42 PRs over 30 days)
+pnpm db:seed           # wipe + demo data (northwind-labs, 42 PRs over 30 days); scratch databases only (see Data safety)
 pnpm db:test:prepare   # prisma migrate deploy on revo_test (migrate reset is blocked for agents)
 pnpm db:generate       # regenerate the Prisma client
 pnpm review:local --diff change.patch [--repo ./checkout] [--model id] [--fake | --engine claude|claude-subscription] [--effort high] [--title t] [--body b] [--instructions i] [--json]
@@ -357,12 +357,28 @@ Spec 3, 6, 7.1, 7.8, 7.9, 10, 13, 14. Code: `packages/github`, `apps/web/src/app
 
 ### Dashboard (agent C)
 
-- **Landing** `app/page.tsx` (public, `components/marketing/`; `robots.txt` allows only `/`). **Pages** (`app/(app)/`): `/overview`, `/prs` (filters in the URL: `q, repo, author, state, min, max,
-blockers=yes, sort=lastReviewed|score|number, dir, page`), `/prs/[id]` (`?review=<id>` opens an older
-  review; default latest), `/repos`, `/repos/[id]/settings` (`#budget` anchor), `/trends`
-  (`?range=7d|30d|90d&repo=<id>`). Signed-out `/sign-in` is the mini landing.
+- **Landing** `app/page.tsx` (public, `components/marketing/`; `robots.txt` allows only `/`). **Pages** (`app/(app)/`): `/overview`
+  (`?range=7d|30d|90d`, default `7d`, `history: replace`), `/prs` (filters in the URL: `q, repo, author, state, min, max,
+blockers=yes, sort=lastReviewed|score|number, dir, page`; first click on Score sorts lowest first), `/prs/[id]`
+  (`?review=<id>` opens an older review; default latest; HTTP 404 from the server page for an unknown or hidden PR),
+  `/repos`, `/repos/[id]` (repo page, `components/repo-page/`: breadcrumb `Repos / owner / name ▾` with the repo
+  switcher, status line, tabs in the URL `?tab=summary|settings` with `history: push` and manual activation, only the
+  active panel mounted; HTTP 404 for an unknown or hidden repo; title `owner/name`, the client adds the tab),
+  `/repos/[id]/settings` (redirects to `/repos/[id]?tab=settings`; the browser keeps `#budget`), `/trends`
+  (`?range=7d|30d|90d&repo=<id>`). Links to a repo page: `repoPageHref(id, { tab?, range? })`
+  (`components/repo-page/repo-href.ts`); Overview and Trends links carry their `range`, other links open the default
+  window. Signed-out `/sign-in` is the mini landing. `app/(app)/not-found.tsx` (inside the shell) and the root
+  `app/not-found.tsx` say `Page not found`. **No `loading.tsx` above a dynamic route** (it streams a 200 before
+  `notFound()` can answer 404): only `overview/loading.tsx` and `trends/loading.tsx`; `/prs` and `/repos` wrap their
+  views in `<Suspense>` with `PageHeaderSkeleton`.
 - **API** (all `route()`, every query scoped by `access.repoIds()`; other repos answer 404):
-  `GET /api/overview` → `OverviewDto`; `GET /api/repos` → `ReposDto`; `GET|PATCH /api/repos/[id]/settings`
+  `GET /api/overview?range=` (`schemas/overview.ts`) → `OverviewDto` (spec F4: `range`, `window`, `score {current,
+previous, reviews, buckets, days}`, `prsReviewed`, `reviewRuns`, `precision`, `costPerPr`, `month`, `budgetReached`,
+  `latestReviews` with `repoId` and `stale`); `GET /api/status` → `AppStatusDto` (`blocked`: `free_limit`,
+  `free_paused`, `budget`, `suspended`; `server/modules/status`, drives the `ReviewsBlockedBanner` under the nav on every
+  app page, dismissible per session); `GET /api/repos/[id]` → `RepoPageDto` (`types/repo-page.ts`: the `/repos` row
+  from `reposService.list([id])`, installation, permission, `canEdit`, threshold, `paidBy`;
+  `server/modules/repos/repo-page.service.ts`, hook `useRepoPage(id)` on `qk.repos.detail(id)`); `GET /api/repos` → `ReposDto`; `GET|PATCH /api/repos/[id]/settings`
   (`RepoSettingsBodySchema` = shared patch schema + glob validation; `enabled` goes to `Repo.enabled`) →
   `RepoSettingsPageDto` / `RepoSettingsDto`; `GET /api/prs` (`PullRequestListQuerySchema`) →
   `Paginated<PullRequestSummaryDto>`; `GET /api/prs/filters`; `GET /api/prs/[id]` → `PullRequestDetailDto`
@@ -391,19 +407,39 @@ blockers=yes, sort=lastReviewed|score|number, dir, page`), `/prs/[id]` (`?review
   `anthropic-key.test.ts` (SDK against the mock's `/anthropic/v1/models`). Offline key checks in a browser: start the web
   app with `ANTHROPIC_BASE_URL=http://localhost:4830/anthropic` (keys starting `sk-ant-mock-` pass).
 - **Definitions:** "latest review" = newest `Review.createdAt` of the PR (any status); list score filters and
-  blockers use it. Overview: PRs reviewed / average score over the last 7 days (rolling) vs the 7 before;
-  precision = useful / (useful + wrong) over feedback rows of the last 30 days; cost = `sum(ReviewCost.costUsd)` by `spentAt`
-  since the 1st of the UTC month vs the sum of enabled repos' budgets; a repo's budget is reached when
-  spend ≥ `monthlyBudgetUsd` (so $0 stops at once). Trends: daily lines; category and precision buckets are
-  daily for 7d and ISO weeks (Monday, `date_trunc('week')`) for 30d/90d; all aggregation is SQL (`$queryRaw`).
+  blockers use it. Every windowed number uses `resolveWindow(range, now)` (calendar days, today partial) and every
+  delta the previous window cut at the same elapsed time ("vs the previous 7 days"); labels and footnotes come from
+  `METRICS` (`windowedLabel`: `Average score · 30 days`), and each page ends with a "How these are counted"
+  `<details>`. Overview and Trends count the same PRs reviewed, review runs, average score and precision for one
+  window; `/repos` and the repo page use the fixed 30-day window (`PRs reviewed · 30 days`, equal to
+  `/trends?repo=<id>&range=30d`). Precision = useful ÷ (useful + wrong) votes in the window ("Precision" is votes,
+  "Fix rate" is pushes). Spend = `sum(ReviewCost.costUsd)` by `spentAt` since the 1st of the UTC month (`Spent ·
+December`, never a 7-day label) vs the budgets of repos that are enabled or have spend; a repo's budget is reached
+  when spend ≥ `monthlyBudgetUsd` (so $0 stops at once). Trends: daily for 7d, ISO weeks (Monday,
+  `date_trunc('week')`) for 30d/90d; all aggregation is SQL (`$queryRaw`). Money always through `formatMoney`.
+- **Pass/fail colour:** every score surface goes through `verdictOf` (`ScoreBadge`/`ScoreDial` `passed`, `blockers`,
+  `threshold`; `CheckMark`): a failed check is red with its reason (`Check failed · 1 blocker`, `· below 75`), a
+  passing PR is at worst amber. Hero bars under the threshold are `bad`.
+- **Reviews in flight:** `ReviewDto.stale` (queued/running untouched 30 min) shows `Stalled`; the PR page polls every
+  5 s while a review is in flight, then every 60 s plus on window focus once stalled, and keeps the previous finished
+  review on screen with a banner. "Review again" is one `aria-disabled` button with a described reason; merged and
+  closed PRs show `Merged PRs are not reviewed again.` instead.
+- **Settings tab** (`RepoSettingsTab`, `components/repos/repo-settings-view.tsx`): edits survive leaving
+  (`formDrafts['settings:<id>'] = { base, values }`; `restorableDraft` lays only the edited fields over the values
+  saved now, and a save PATCHes only the edited fields, so a pause from `/repos` is never undone;
+  `Unsaved changes kept from earlier`), `UnsavedChangesGuard` asks before same-origin
+  link clicks, tab switches, the repo switcher and ⌘K items (`usePaletteNavigate`); `⌘S` saves.
 - **Code:** services in `server/modules/{overview,repos,pull-requests,reviews,findings,trends}`, presenters
   `server/presenters/{repo,review,finding,pull-request}.presenter.ts`, DTOs `types/*.ts`, schemas
   `schemas/{repo-settings,trends}.ts`, client `services/api/*` + `hooks/*`, components
   `components/{overview,prs,pr-detail,repos,trends,dashboard,command}`. `installUrlFor(slug)` in
   `server/modules/repos/install-url.ts`.
-- **Tests:** `src/server/modules/dashboard.integration.test.ts` (revo_test, own rows, cleans up);
-  `e2e/dashboard.spec.ts` (seeded revo_dev, undoes its feedback/settings changes; switches users with
-  `POST /__mock/user`).
+- **Tests:** `src/server/modules/dashboard.integration.test.ts` (revo_test, own rows, cleans up; overview v2,
+  trends, overview = trends for one window, `/repos` = trends for 30 days), `pull-requests.integration.test.ts`,
+  `repos/{repos,repo-page}.integration.test.ts`, `status/status.integration.test.ts`; e2e on seeded `revo_rate`
+  (each spec undoes its votes and settings; switches users with `POST /__mock/user`): `dashboard`, `nav` (repo page,
+  tabs, switcher, palette), `overview-trends`, `prs`, `repos-settings`, `a11y` (banner, 404, skip link, 44 px hit
+  boxes at 390 with touch, one tab stop per chart).
 - **Schema changes:** none by agent C.
 
 ## Design system — "editorial precision"
@@ -499,13 +535,20 @@ ANTHROPIC_BASE_URL=http://localhost:4830/anthropic` → "Revo couldn't review th
   `src/server/modules/github/webhook.test.ts` (revo_test + Redis db 7 with a random prefix + in-process
   mock), `apps/worker/test/{review-job,queue}.test.ts` (same; run serially).
 - **Sign in during tests:** start the mock, run web with `GITHUB_OAUTH_BASE_URL`/`GITHUB_API_URL` at
-  4830 (already in `.env`; a production build also needs `REVO_TEST_MODE=1`), click
-  "Sign in with GitHub". Seeded users have no token; the mock sign-in stores an encrypted one and
+  4830 (a production build also needs `REVO_TEST_MODE=1`), click "Sign in with GitHub". The root `.env` may point
+  sign-in at the real github.com: `playwright.config.ts` forces both to the mock, but a `next start` you run yourself
+  (browser checks, `screens.mjs`) needs `GITHUB_OAUTH_BASE_URL=http://localhost:4830 GITHUB_API_URL=http://localhost:4830`
+  on its command line, or "Sign in with GitHub" leaves for github.com (add `GITHUB_APP_ID=1` when the page must reach the
+  mock App). Seeded users have no token; the mock sign-in stores an encrypted one and
   refreshes `RepoAccess`.
-- **E2E:** `apps/web/playwright.config.ts` (Chrome channel, headless, port 3831, starts the mock and
-  `next start` with `REVIEW_DEBOUNCE_SECONDS=2`, `APP_URL=http://localhost:3831` and webhooks to 3831 when
-  they are not running; a server you started yourself must use the same settings). Specs: `auth`,
-  `dashboard` (seeded revo_dev; counts 42 PRs), `design-kit`, `pipeline` (the whole product: own
+- **E2E:** `apps/web/playwright.config.ts` (Chrome channel, headless; runs on `E2E_DATABASE_URL`, default
+  `revo_rate`, and throws for any database outside the seed guard's `SCRATCH_DATABASES`; sets `DATABASE_URL`, `REVO_QUEUE_PREFIX ??= revo-e2e`,
+  `REVO_OWNER_ACCOUNTS=northwind-labs`, `GITHUB_OAUTH_BASE_URL`/`GITHUB_API_URL` = the mock and the mock App (`GITHUB_APP_ID=1`, a
+  throwaway key) for everything it starts; always starts its own `next start` on the
+  port of `PLAYWRIGHT_BASE_URL` (default 3831, `reuseExistingServer: false`: a taken port fails the run) with
+  `REVIEW_DEBOUNCE_SECONDS=2`, `APP_URL` and webhooks to it; reuses a running mock on 4830). The pipeline spec and
+  BullMQ need Redis on 6379. Specs: `auth`, `dashboard` (seeded revo_rate; counts 42 PRs), `nav`, `overview-trends`,
+  `prs`, `repos-settings`, `a11y`, `design-kit`, `pipeline` (the whole product: own
   installation with a random id, spawns its own worker through `e2e/support/services.ts` `startWorker()`,
   swaps to a failing Claude API, uninstalls at the end, even on failure), `claude` (skipped unless
   `REVO_E2E_CLAUDE=1` + a key). Helpers: `e2e/support/{services,pull-request}.ts`. One command:
@@ -515,9 +558,11 @@ ANTHROPIC_BASE_URL=http://localhost:4830/anthropic` → "Revo couldn't review th
   stored, **fails closed** when GitHub rejects the token (rows and tokens deleted, 401; pages redirect to
   `/sign-in?reauth=1`), last snapshot kept ≤ 24 h only while GitHub is unreachable (then 503), one refresh
   shared by concurrent requests.
-- **Screenshots:** Node scripts with `@playwright/test`'s `chromium` (channel `chrome`), at 1280×860,
-  768×1024, 375×740, light and dark (`colorScheme`), checking console errors and
-  `scrollWidth > innerWidth`. Save under your scratch folder and look at them.
+- **Screenshots:** `node apps/web/scripts/screens.mjs --base http://localhost:<port> --out <scratch dir>
+--pages /overview,/prs,… [--viewports 1440,390] [--schemes light,dark] [--no-sign-in]` signs in through
+  the mock, saves full-page PNGs at 1440×900, 1280×800, 768×1024, 390×844 in light and dark, checks
+  375×740 for overflow, prints console errors and `scrollWidth > innerWidth` (exit 1 on any). Output in
+  your scratch folder, never the repo; look at every image.
 
 ## Integration and deployment (integration agent, 2026-11-21)
 
@@ -538,6 +583,120 @@ ANTHROPIC_BASE_URL=http://localhost:4830/anthropic` → "Revo couldn't review th
   `convertManifestCode`, `credentialsEnvBlock`; spec 6 permissions and events) and the CLI
   `packages/github/src/cli/create-app.ts` (`pnpm github:app`, local page on :3832, writes `.env.github-app`).
 - **Docs:** `README.md` (screenshots in `docs/screenshots/`), `DEPLOY.md` (EC2 step by step).
+
+## Repo insights, wave 1 foundations (W1-0, 2026-12-10)
+
+Spec: `docs/specs/repo-insights.md` (§0 data safety, §D shared definitions, §9 work packages).
+
+### Data safety
+
+- `revo_dev` holds the user's real data: never seed it, never run e2e or browser checks on it, never
+  `migrate dev|deploy|reset` it (no bare `prisma migrate …`, no `pnpm db:migrate`/`db:deploy`/`db:reset`:
+  `db:reset` now runs `scripts/assert-seed-target.ts` first, so it refuses non-scratch databases, but agents still never run it). Before the
+  first edit of a wave: `lsof -nP -iTCP:3830 -sTCP:LISTEN; pgrep -fl 'apps/worker|@revo/worker'` must print
+  nothing (else the user stops `pnpm dev`).
+- **Seed guard** `packages/db/src/seed-guard.ts`: `SCRATCH_DATABASES` (`revo_rate`, `revo_test`, `revo_shots`),
+  `databaseName(url)`, `seedRefusal(url, allow)` (pure), `assertSeedTarget(url, allow = REVO_SEED_ALLOW)`
+  (prints `Refusing to seed <name>: …` and exits 1), called first in `prisma/seed/index.ts`. A newcomer's own
+  fresh database: `REVO_SEED_ALLOW=<name>`. Agents never set it.
+- **Scratch migrations** `packages/db/scripts/migrate-scratch.mjs`: needs `E2E_DATABASE_URL` naming one of
+  the scratch databases (its own `SCRATCH_DATABASES` copy, checked equal by `test/seed-guard.test.ts`; no
+  `REVO_SEED_ALLOW`), refuses anything else before any Prisma call, prints `prisma migrate status` and the
+  name, then `prisma migrate deploy`.
+  ```sh
+  export R=postgresql://user@localhost:5433/revo_rate
+  E2E_DATABASE_URL=$R node packages/db/scripts/migrate-scratch.mjs
+  DATABASE_URL=$R npx -y pnpm@10.34.9 db:seed
+  ```
+- Browser checks, screenshots and e2e use `revo_rate` (env vars win over the root `.env`). **Web lock:**
+  anything that runs `next build`/`next typegen`/`next start`/Playwright holds `mkdir /tmp/revo-web.lock`
+  (owner line `<package> <port> <ISO time>` in `/tmp/revo-web.lock/owner`, released with `rm -rf`, stale
+  after 20 min with no listener on its port).
+
+### Shared definitions (`@revo/shared`)
+
+- **Windows** (`windows.ts`): `INSIGHT_RANGES` (`7d|30d|90d`), `InsightRange`, `RANGE_DAYS`, `RANGE_LABELS`
+  (`7 days`…), `resolveWindow(range, now?)` → `{ range, days, from (UTC midnight, today = day N), to = now,
+previousFrom, previousTo (same length, cut at the same elapsed time), bucket: day (7d) | week (30d/90d) }`.
+  Every windowed number and every delta uses it; `from` equals `windowStart(days, now)` of `lib/time-buckets`.
+- **Glossary** (`metric-labels.ts`): `METRICS[key].{label, unit, definition}` for `avgScore`, `prsReviewed`,
+  `reviewRuns`, `precision`, `costPerPr`, `spentMonth` (`MetricKey`); `windowedLabel(key, range)` →
+  `Average score · 30 days`. "Precision" = votes, "Fix rate" = pushes.
+- **Verdict** (`verdict.ts`): `verdictOf({ score, passed, checkPassed?, blockers?, threshold? })` →
+  `{ tone: Tone | 'none', failed, reason: blocker|score|custom_check|null, label }`. A failed check is red
+  (`Check failed · 1 blocker`, `Check failed · below 75`, `Check failed`); a passing PR is at worst amber with
+  the GitHub words; a failed custom check keeps the score tone with `failed` (render the label and
+  `CheckMark` in `bad-ink`). `CHECK_FAILED_TEXT`, `NO_SCORE_TEXT`.
+- **Formatting** (`format.ts`, re-exported by `~/lib/format`): `formatMoney` (`$0.00`, `<$0.01`, `$1,204.50`;
+  every new money display), `formatPercentValue(ratio)` (`"87"`, render `%` at full size),
+  `formatHours` (`<1 h`, `5 h`, `2.5 d`). `formatUsd` stays for old code only.
+- **Freshness:** `ReviewDto.updatedAt` + `ReviewDto.stale`, `PullRequestSummaryDto.latestReview.stale`;
+  presenters `presentReview(r, now = new Date())` and `presentPullRequestSummary(p, now = new Date())` compute
+  it with `isStaleInFlight` (pass one `now` when presenting a list; never `rows.map(presentReview)`, which
+  passes the index as `now`).
+
+### Web foundations
+
+- **Chart primitives** `~/components/revo/charts` (use them for every chart; no `monotone`, no `connectNulls`):
+  - `ChartFrame({ label, summary, table, height, legend?, summaryClassName?, children: (activeIndex) => … })`:
+    one tab stop (`role="group"`, named, described by the visible summary), tabindex neutralised inside,
+    ArrowLeft/Right/Home/End move over the points and show the tooltip, a polite live line reads the table
+    row (`rowText`), Escape clears; `ChartTable = { caption, columns: { key, label, named? }[], rows }` as an
+    sr-only table (one row per point, chart order).
+  - `TimeSeriesChart({ label, summary, data: TimeSeriesPoint[] ({ date: 'YYYY-MM-DD', …number|null }), series:
+{ key, label, color?, countKey?, href? }[], yAxis: 'score'|'percent' (ratios 0–1)|'zero', bucket?,
+valueFormat?, countLabel?(n, point, key), lowCount = 3, threshold?, area?, height?, emptyText? })`: straight
+    lines, gaps on null, dots (faded under `lowCount`), `Fails below N` line, legend (links) from 2 series.
+  - `BarSeriesChart({ label, summary, data, bars: { key, label, color?, stackId?, href? }[], xKey = 'date',
+bucket?, xFormat?(v, 'tick'|'long'), valueFormat?, countKey?, countLabel?, labels?, threshold?: { value,
+label }, height? })`: from 0 to a nice max, totals on stacks, 1 px stub for 0.
+  - `ScoreBars({ buckets: { date, avgScore, reviews }[], threshold, bucket, surface: 'raised'|'card', height?,
+label?, span? })`: hero bars 0–100, values on top, `—` + dashed stub without reviews, under-threshold bars `bad`,
+    summary from `scoreBarsSummary(buckets, bucket, span?)` (`span` = the window, `30 days`; pass it). Narrow
+    bars (14 weeks on a phone) label every n-th bar from the newest (`labelStep`, `isLabelled` in `ticks.ts`).
+    `raised` = the `StatCard emphasis` tile.
+  - Helpers: `niceTicks(min, max, maxTicks = 5)`, `scoreAxis(values, threshold)`, `tickDate`, `pointDate`
+    (`Tue Dec 9`, `Week of Nov 24`), `barDate` (`Fri 5`), `pointValue`, `formatScoreValue`.
+  - `chart-theme.tsx` adds `chartLinear`, `failLine(value)`, `ChartTooltip` `formatValue(v, name, key, point)`,
+    `formatDetail(key, point)`, `footer(point)`, rows with `tooltipType="none"` hidden. `chartLine` is legacy.
+    `ChartLegend` items take `href`. `Sparkline` takes `(number | null)[]` (gaps), linear.
+- **Score surfaces:** `ScoreBadge` and `ScoreDial` take `passed?`, `checkPassed?`, `blockers?`, `threshold?`
+  (without them: score-only look as before); `ScoreDial responsiveSize={{ base, sm }}` = one dial that
+  resizes at `sm` (box in CSS, one face drawn for the matching size with `useMediaQuery(SM_UP)` from
+  `~/hooks/use-media-query`). The PR header passes `threshold` only for a review created after
+  `PullRequestDetailDto.thresholdSince` (settings `updatedAt`): reviews do not store the threshold they ran with. `scoreVisual(score, props)` in `tone.ts`. `CheckMark({ passed })` (16 px, sr text, null →
+  nothing) and `ReviewStatusChip stale` (`Stalled`, warn, no ping) in `chips.tsx`. `StatCard` label is 13 px
+  sentence case (states its window), `definition` (label tooltip), `unitSize: 'full'` (`89%`), dark
+  `emphasis` is a raised card with an accent border. `Delta` keeps its number on one line.
+- **Layout:** `Breadcrumb({ items: { label, href? }[] })` (`components/layout/breadcrumb.tsx`), `PageHeader
+breadcrumb` (replaces the eyebrow), `PageHeaderSkeleton`, `MetaItem` label 12 px sans, `AppShell banner`
+  (under the nav), `main#content tabIndex={-1}` (focus target after ⌘K and the skip link).
+- **Primitives:** `Table fade label` (right-edge fade while it scrolls; a focusable named region only while it
+  overflows) and `useOverflowFade()` (`components/ui/table.tsx`, also used by `CodeSnippet`); `TableHead` is
+  12 px sans. `hit-area` on `ToggleGroupItem`, `Toggle`, every `Button` size but `lg` (already 44 px),
+  breadcrumb links, legend links and the code copy button; `Switch` grows its own `after:` area on coarse pointers.
+- **CSS** (`globals.css`): `tablet:` / `max-tablet:` (900 px, `--breakpoint-tablet`); utilities `hit-area`
+  (44 px `::before` on coarse pointers; `position: relative` sits in the base layer so `absolute` wins; never
+  on the switch, tabs (use `pointer-coarse:min-h-11`) or row-overlay links), `icon-crisp` (Bulk secondary layer
+  at .7: for line icons such as `SearchNormal1`; not for mark-on-shape icons like `TickCircle`),
+  `overflow-fade`. Tokens: light `--glass` .86, light `--input` #979084 (≥ 3:1 on card and background), dark
+  `--card` #1d1c1a and `--popover` #22201e.
+- **UI store** (`store/ui.store.ts`): `dirtyForms` + `setFormDirty(key, dirty)` + `hasUnsavedChanges()` (one
+  key per form: `settings:<repoId>`, `digest:<repoId>`), `formDrafts` + `setFormDraft(key, values | null)`
+  (memory only), `pendingNavigation` + `setPendingNavigation(fn | null)` (the unsaved-changes dialog runs it),
+  `lastPrListSearch` (default `/prs`) + `setLastPrListSearch(s)` (ignores anything but `/prs` or `/prs?…`;
+  `isPrListPath`).
+- **Query keys:** `qk.overview(range?)` (`['overview', range]`; no argument = the `['overview']` prefix),
+  `qk.status()`, `qk.repos.detail(id)` (`['repos', id, 'detail']`).
+- `/dev/kit` shows all of the above (sections 01, 02, 05, 06, 11).
+
+### How a wave runs (spec §0, §9)
+
+- First package alone (shared contracts), then the parallel packages in **two phases**: phase 1 all at once (code,
+  typecheck, lint, unit and integration tests; no `next build`, no browser), phase 2 one package at a time under the
+  web lock on its own port (e2e spec + screenshots, fixes only in its own files). The last package runs alone: old
+  spec selectors, cross-package fixes, the whole suite, the full screenshot matrix, this file and `README.md`.
+- Only the first and the last package edit this file; the others hand their log lines over in their reports.
 
 ## Shared changes log
 
@@ -589,3 +748,25 @@ Append one line per change to shared files: `date · agent · file · what · wh
 - 2026-11-25 · user request · `apps/web` (`src/proxy.ts` now forwards `/ingest` to PostHog itself, with `X-Forwarded-For` set from Cloudflare's `CF-Connecting-IP` and cookies dropped; `next.config.ts` `/ingest` rewrites removed) · behind Cloudflare PostHog geolocated the Cloudflare edge (Madrid for Morocco), so every visit looked US or European.
 - 2026-11-27 · bench · root `package.json` (`bench` script), `pnpm-workspace.yaml` (+ `bench`), `pnpm-lock.yaml` (bench importer), `.prettierignore` (`bench/results`), `README.md` (one link), new package `bench/` (`@revo/bench`) · real-world benchmark on dropwave (planted bugs + clean commits) on the Claude subscription: catch rate, false alarms, tokens, cost, time; docs in `bench/README.md`.
 - 2026-11-27 · newcomer test · `scripts/setup-local-env.mjs` (`--database-url`/`--redis-url`, role = OS user, `TEST_DATABASE_URL` follows, `REVO_OWNER_ACCOUNTS=northwind-labs`, `REVIEW_DEBOUNCE_SECONDS=5`, warns when nothing answers on the Postgres/Redis ports), `tools/mock-github/src/main.ts` (empty `MOCK_WEBHOOK_URL=` no longer drops the webhook target), `packages/review/src/cli/review-local.ts` (empty `REVO_ENGINE=` = unset), `apps/worker/src/worker.ts` (Redis connection errors logged with their code instead of `""`), `README.md` (hosted link, prerequisites, troubleshooting, `review:local` on your own code), `.env.example`, `DEPLOY.md` (`REVO_OWNER_ACCOUNTS`) · a fresh clone following the README got no webhook, then "Free reviews used up this month" on the demo PR.
+- 2026-12-10 · W1-0 · `packages/shared` (`windows.ts`, `metric-labels.ts`, `verdict.ts`, `format.ts` + index exports and tests; `dto.ts` `ReviewDto.updatedAt/stale`, `latestReview.stale`) · one window model, one glossary, one pass/fail model, one number format (repo-insights spec D1–D5).
+- 2026-12-10 · W1-0 · `apps/web/src/server/presenters/{review,pull-request}.presenter.ts` · `presentReview(r, now)`, `presentPullRequestSummary(p, now)` set `updatedAt`/`stale` · stalled reviews (F9). Callers must not pass the presenter straight to `.map`.
+- 2026-12-10 · W1-0 · `apps/web/src/components/revo/charts/**` (new), `chart-theme.tsx` (`chartLinear`, `failLine`, tooltip detail/footer), `sparkline.tsx` (nulls, linear), `score-badge.tsx`/`score-dial.tsx` (verdict props, `responsiveSize`), `tone.ts` (`scoreVisual`), `chips.tsx` (`CheckMark`, `ReviewStatusChip stale`), `stat-card.tsx` (label, `definition`, `unitSize`, dark emphasis, `Delta` wrap), `code-snippet.tsx` (fade, hit area), `components/dashboard/chart-legend.tsx` (`href`) · honest, accessible charts and one colour model (F1, F3, F6, F7, F9, F18, F21, F23).
+- 2026-12-10 · W1-0 · `apps/web/src/components/ui/{table,button,toggle-group,switch,input-group}.tsx`, `components/layout/{breadcrumb,page-header,app-shell}.tsx`, `app/globals.css`, `store/ui.store.ts`, `lib/{format,query-keys}.ts`, `components/dev-kit/**` · tablet tables, touch targets, crisp icons, breadcrumb, header skeleton, banner slot, focus target, unsaved-changes and PR-list state, query keys, token tweaks (F8, F10, F15, F17, F20, F21, F23, N2).
+- 2026-12-10 · W1-0 · `packages/db/src/seed-guard.ts`, `packages/db/scripts/migrate-scratch.mjs`, `packages/db/test/seed-guard.test.ts`, `prisma/seed/index.ts` (guard call), `apps/web/playwright.config.ts` (`E2E_DATABASE_URL`, no reuse of the web server, port from `PLAYWRIGHT_BASE_URL`), `apps/web/e2e/pipeline.spec.ts` (psql on `process.env.DATABASE_URL`), `apps/web/scripts/screens.mjs` · revo_dev holds real data: seed, migrations, e2e and screenshots only on scratch databases (§0, §8.4).
+- 2026-12-10 · W1-A · `apps/web/src/components/ui/command.tsx` · `CommandDialog` `contentProps` (forwarded to the dialog content, e.g. `onCloseAutoFocus`) and `commandProps` (cmdk root, e.g. `filter`); the overlay is `w-screen` over the scrollbar gutter; `showCloseButton` dropped (no caller) · ⌘K returns focus where it was, strict token matching (F10).
+- 2026-12-10 · W1-A · `components/layout/command-menu.tsx`, `components/command/**` (`match.ts` `commandMatch`: every search token a substring; `palette-navigation.tsx` `PaletteNavigationContext`/`usePaletteNavigate()`: navigation through the unsaved-changes check, focus to `#content` after) · repos group with the 30-day `ScoreBadge`, per-repo `Pull requests`/`Settings` actions while searching, key hints, live result count, `No pull request, repo or page matches "<q>".` (N4, F10).
+- 2026-12-10 · W1-A · `app/(app)/repos/[id]/**`, `app/api/repos/[id]/route.ts`, `server/modules/repos/repo-page.service.ts`, `types/repo-page.ts`, `services/api/repo-page.ts`, `hooks/repo-page.ts`, `components/repo-page/**` (`repoPageHref`, `REPO_TABS`, `RepoSwitcher`, `RepoSummary`, `RepoPageSkeleton`) · repo page `/repos/[id]` with Summary and Settings tabs in the URL, breadcrumb switcher, server 404 + title; `/repos/[id]/settings` redirects (N1–N3, F13, F14).
+- 2026-12-10 · W1-B · `types/overview.ts` (`OverviewDto` v2, `ScoreBucketDto`; old fields removed), `schemas/overview.ts` (`OverviewQuerySchema`), `server/modules/overview/{overview.service,overview.shape}.ts`, `types/trends.ts` (`scoreByRepoReviews`, `topFiles[].repoId`, totals), `lib/metrics.ts` `scoreChangeText(current, previous, span)` · one window model on Overview and Trends, deltas vs the previous window, the same counts on both pages (F4, F5).
+- 2026-12-10 · W1-B · `components/overview/**` (`RangeToggle`, `HowCounted`, `OverviewSkeleton`, `blocked-note.ts` `blockedDaysNote(blocked, days, repos?)`), `components/trends/**` (`use-narrow.ts` `useNarrow()` + `useWide()` (lg), `TrendsSkeleton`, Most flagged files), `app/(app)/{overview,trends}/loading.tsx` · charts on the shared primitives, chart summaries name blocked days (F2, F3, F15, F23); Overview no longer renders its own `BudgetBanner`.
+- 2026-12-10 · W1-C · `apps/web/src/types/pull-request.ts` (`PullRequestDetailDto.blockersByReview`, `.threshold`; `PullRequestHeadlineDto`), `pull-requests.service.ts` (headline, one `now` per list/detail), `/prs/[id]` server 404 + `not-found.tsx` + `generateMetadata` · trustworthy PR page (F7, F13, F14).
+- 2026-12-10 · W1-C · `components/prs/**`, `components/pr-detail/**` (`shown-review.ts` `shownReviewIndex`/`pullRequestTitle`, `review-again.ts` `useReviewAgainAction`, `pull-request-not-found.tsx`), `hooks/prs.ts` (5 s / 60 s + focus polling) · PR cards under 900 px, keyboard facet filters, verdict colours, stalled panel and previous result, older-review banner, compact breakdown, one dial (F8, F9, F11, F12, F16, F22, F23).
+- 2026-12-10 · W1-D · `server/modules/repos/repos.service.ts` (`prsReviewed`/`avgScore` over `resolveWindow('30d')`), `components/repos/**` (`RepoSettingsTab` replaces `RepoSettingsView`, `UnsavedChangesGuard`, `ScoreBands`, `threshold.ts`), `components/accounts/ai-access-panel.tsx` (outline action), `schemas/repo-settings.ts` · repo cards under 900 px, pause with Undo, unsaved-changes guard and drafts, `Fail the GitHub check below` slider with bands (D2, F7, F8, F17, F19, F23).
+- 2026-12-10 · W1-D · `hooks/repos.ts` · `useUpdateRepoSettings` is `meta: { silent: true }` and no longer invalidates the settings key it just wrote; callers toast their own errors (settings form at top-center, clear of the save bar) · F17 reset bug.
+- 2026-12-10 · W1-E · `app/(app)/{layout,not-found}.tsx`, `app/{not-found,error,page}.tsx`, `app/(auth)/**`, `app/api/status/**`, `server/modules/status/**`, `types/status.ts`, `services/api/status.ts`, `hooks/status.ts` (`useAppStatus`), `components/dashboard/{reviews-blocked-banner.tsx,reviews-blocked.ts,dashboard-shell.tsx}` · blocked banner on every app page (`AppStatusDto`), real 404 inside the shell (F14, F15).
+- 2026-12-10 · W1-E · `components/shared/{heading,skip-link,not-found-view,describe-error}.tsx|ts` (new: `Heading`, `SkipLink`, `NotFoundView`, `describeError` + `SERVER_ERROR_TEXT`), `EmptyState`/`ErrorState` `headingLevel`, `date-picker.tsx` (hit area), `components/layout/{top-nav,theme-toggle,user-menu}.tsx` (`SEARCH_ICON_RING`: the Bulk search lens drawn as a ring; first focus on the first link in the phone sheet; tooltips close on blur), `components/dashboard/reviews-blocked-banner.tsx` (icon in `warn-ink`), `components/marketing/**` (skip link on public pages) · F20, F21, F23.
+- 2026-12-10 · W1-Z · `components/revo/charts/chart-frame.tsx` (also takes Recharts' `g.recharts-zIndex-layer_*` portal layers out of the tab order: Chrome stopped Tab on them), `bar-series-chart.tsx` (a 1 px cap bar per stack carries the total label on every stack and is the visible stub of an all-zero bucket), `time-series-chart.tsx` (a point with no neighbour stays full size, hollow when its sample is low; no `allowDataOverflow`: the domain always covers the data, so dots on the plot edges are no longer cut in half) · one tab stop per chart, honest zero weeks (F1, F23).
+- 2026-12-10 · W1-Z · `components/ui/{button,toggle}.tsx` (`hit-area` on the default and `icon-lg` Button sizes and on `Toggle`), `components/ui/slider.tsx` (`thumbLabel` may be `string[]`, one name per thumb), `components/revo/score-dial.tsx` (`Check failed · 1 blocker` puts the reason on its own line instead of wrapping at the dot), `app/globals.css` (paper grain `absolute` over the whole body instead of `fixed`: full-page captures showed a band at one screen height); in package files: `hit-area` on the repo links of PR rows and latest reviews, the "Show the table" and "How these are counted" summaries and the Trends repo selects, and `score-filter.tsx` names its thumbs `Minimum score` / `Maximum score` · F11, F20, D3.
+- 2026-12-10 · W1-Z · `components/layout/command-menu.tsx` (`KeepOneSelected`: the palette keeps one item highlighted when server-searched PR items replace the highlighted one, so Enter always opens something; the selection is controlled and reset on open) · F10.
+- 2026-12-10 · W1-Z · `apps/web/playwright.config.ts` (GitHub sign-in, API and App forced to the mock: `GITHUB_OAUTH_BASE_URL`/`GITHUB_API_URL` at 4830, `GITHUB_APP_ID=1` and a throwaway RSA key, whatever the root `.env` says), `e2e/{dashboard,pipeline,design-kit}.spec.ts` (selectors for the new labels, PR-row links, `Score filter`, `aria-disabled` Review again, overflow measured against `clientWidth` with the scrollbar gutter), `dashboard.integration.test.ts` (`/repos` = Trends 30 days), `README.md` (`REVO_SEED_ALLOW` for a newcomer's fresh database, preparing `revo_rate` for e2e) · wave 1 integration.
+- 2026-12-10 · W1-Z review fixes · `components/revo/charts/{score-bars,ticks,bar-series-chart}.tsx|ts` (`ScoreBars` thins x labels and values on narrow bars with `labelStep`/`isLabelled`, takes `span` for its summary; `BarSeriesChart` x axis `preserveStartEnd` + 20 px right margin), `components/revo/score-dial.tsx` (one face in the DOM, size from `useMediaQuery`), `hooks/use-media-query.ts` (new, `useMediaQuery`, `SM_UP`; `trends/use-narrow.ts` uses it), `components/layout/command-menu.tsx` (`KeepTopSelected`: the highlight follows the top item until the user moves it), `apps/web/playwright.config.ts` (scratch-database allowlist from `seed-guard.ts`), `scripts/screens.mjs` (refuses port 3830), `vitest.config.ts` (`REVO_ALLOW_CLAUDE_SUBSCRIPTION` off in tests) · two wave 1 reviews.
+- 2026-12-10 · W1-Z review fixes · `types/pull-request.ts` (`thresholdSince`), `schemas/repo-settings.ts` (`changedFields`, `SettingsDraftSchema`, drafts are `{ base, values }`), Overview latest-review links without `?review=`, blocked-days note `No reviews on Dec 9–10. Reviews are blocked now: …` · two wave 1 reviews.
