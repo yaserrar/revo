@@ -126,7 +126,7 @@ test('marking a finding useful updates the precision rate', async ({ page }) => 
 
   await expect.poll(async () => (await precision()).useful).toBe(before.useful + 1);
   await page.goto('/overview');
-  await expect(page.getByRole('heading', { name: 'Precision · 30d' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Precision · 7 days' })).toBeVisible();
 });
 
 test('changing the model and ignored files changes the next review', async ({ page }) => {

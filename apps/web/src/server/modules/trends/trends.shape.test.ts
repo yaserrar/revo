@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { shapeCost, shapeFindingsByCategory, shapePrecision, shapeScoreByRepo } from './trends.shape';
+import {
+  shapeCost,
+  shapeFindingsByCategory,
+  shapePrecision,
+  shapeScoreByRepo,
+  shapeScoreByRepoReviews,
+} from './trends.shape';
 
 const d = (key: string) => new Date(`${key}T00:00:00Z`);
 const keys = ['2026-11-19', '2026-11-20', '2026-11-21'];
@@ -18,6 +24,25 @@ describe('shapeScoreByRepo', () => {
       { date: '2026-11-19', a: 72.3, b: null },
       { date: '2026-11-20', a: null, b: null },
       { date: '2026-11-21', a: null, b: 90 },
+    ]);
+  });
+});
+
+describe('shapeScoreByRepoReviews', () => {
+  it('counts the reviews behind each repo average, 0 on days without one', () => {
+    const out = shapeScoreByRepoReviews(
+      keys,
+      [
+        { day: d('2026-11-19'), repo_id: 'a', avg_score: 72.345, reviews: 2 },
+        { day: d('2026-11-19'), repo_id: 'b', avg_score: 80, reviews: 5 },
+        { day: d('2026-11-21'), repo_id: 'b', avg_score: 90, reviews: 1 },
+      ],
+      ['a', 'b'],
+    );
+    expect(out).toEqual([
+      { date: '2026-11-19', a: 2, b: 5 },
+      { date: '2026-11-20', a: 0, b: 0 },
+      { date: '2026-11-21', a: 0, b: 1 },
     ]);
   });
 });

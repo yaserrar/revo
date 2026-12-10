@@ -5,6 +5,7 @@ import {
   precisionRate,
   roundTo,
   scoreAxisFloor,
+  scoreChangeText,
   trendDirection,
   sharedThreshold,
 } from './metrics';
@@ -64,5 +65,22 @@ describe('sharedThreshold', () => {
     expect(sharedThreshold([75])).toBe(75);
     expect(sharedThreshold([70, 75])).toBeNull();
     expect(sharedThreshold([])).toBeNull();
+  });
+});
+
+describe('scoreChangeText', () => {
+  it('names the change in points with both means', () => {
+    expect(scoreChangeText(80, 89, '7 days')).toBe('Down 9 points vs the previous 7 days (89 → 80)');
+    expect(scoreChangeText(88.5, 84.3, '30 days')).toBe(
+      'Up 4.2 points vs the previous 30 days (84.3 → 88.5)',
+    );
+    expect(scoreChangeText(85, 84, '7 days')).toBe('Up 1 point vs the previous 7 days (84 → 85)');
+  });
+  it('reads under one point as the same', () => {
+    expect(scoreChangeText(84.4, 84.9, '7 days')).toBe('About the same as the previous 7 days');
+  });
+  it('says when a window has no review', () => {
+    expect(scoreChangeText(80, null, '7 days')).toBe('No reviews in the previous 7 days');
+    expect(scoreChangeText(null, 80, '90 days')).toBe('No reviews in the last 90 days');
   });
 });

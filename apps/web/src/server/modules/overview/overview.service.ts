@@ -1,67 +1,90 @@
 import 'server-only';
 import { decimalToNumber, startOfUtcMonth } from '@revo/db';
-import { DEFAULT_THRESHOLD } from '@revo/shared';
+import { DEFAULT_THRESHOLD, isStaleInFlight, resolveWindow, type InsightRange } from '@revo/shared';
 import { precisionRate, roundTo, sharedThreshold } from '~/lib/metrics';
-import { bucketKeys, dayKey, fillBuckets, windowStart } from '~/lib/time-buckets';
+import { bucketKeys } from '~/lib/time-buckets';
 import type { OverviewDto } from '~/types/overview';
 import { prisma } from '../../config/prisma';
 import { presentBudget } from '../../presenters/repo.presenter';
-import { budgetLimit } from '../repos/budget';
+import { budgetLimit, monthlySpend } from '../repos/budget';
+import {
+  shapeCostPerPr,
+  shapePrsPerDay,
+  shapeScoreBuckets,
+  type CostDayRow,
+  type ReviewDayRow,
+} from './overview.shape';
 
-const DAY_MS = 86_400_000;
-export const PRECISION_WINDOW_DAYS = 30;
-
-type TotalsRow = {
-  prs_this: number;
-  prs_last: number;
-  avg_this: number | null;
-  avg_last: number | null;
-  spent: number;
-  prs_month: number;
+/** Finished reviews of the current window and of the one just before it. */
+type WindowRow = {
+  prs_cur: number;
+  prs_prev: number;
+  runs_cur: number;
+  runs_prev: number;
+  avg_cur: number | null;
+  avg_prev: number | null;
 };
-type DayRow = { day: Date; avg_score: number | null; reviews: number; prs: number };
-type CostDayRow = { day: Date; cost: number };
-type SpendRow = { repo_id: string; spent: number };
+type MoneyRow = { cost_cur: number; cost_prev: number };
+type FeedbackRow = { useful: number; wrong: number; useful_prev: number; wrong_prev: number };
 
 export const overviewService = {
-  async get(repoIds: string[], now = new Date()): Promise<OverviewDto> {
-    const weekStart = new Date(now.getTime() - 7 * DAY_MS);
-    const prevWeekStart = new Date(now.getTime() - 14 * DAY_MS);
+  /**
+   * Every overview number over `resolveWindow(range, now)` (spec D1, F4), each
+   * delta against the previous window cut at the same elapsed time. Money for
+   * the budget is the exception: it counts since the 1st of the UTC month.
+   * Money counts when it was spent (the ReviewCost ledger), like the budget check.
+   */
+  async get(repoIds: string[], range: InsightRange, now = new Date()): Promise<OverviewDto> {
+    const w = resolveWindow(range, now);
     const monthStart = startOfUtcMonth(now);
-    const from30 = windowStart(30, now);
     const ids = repoIds;
 
-    // Money counts when it was spent (the ReviewCost ledger), like the worker's budget check.
-    const [totals, days, costDays, spend, repos, feedback, latest] = await Promise.all([
-      prisma.$queryRaw<TotalsRow[]>`
+    const [windows, days, costDays, money, feedback, repos, spend, latest] = await Promise.all([
+      prisma.$queryRaw<WindowRow[]>`
         SELECT
-          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${weekStart})::int AS prs_this,
-          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${prevWeekStart} AND r."createdAt" < ${weekStart})::int AS prs_last,
-          avg(r.score) FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${weekStart})::float8 AS avg_this,
-          avg(r.score) FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${prevWeekStart} AND r."createdAt" < ${weekStart})::float8 AS avg_last,
-          (SELECT coalesce(sum(c."costUsd"), 0) FROM "ReviewCost" c
-            WHERE c."repoId" = ANY(${ids}::text[]) AND c."spentAt" >= ${monthStart})::float8 AS spent,
-          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${monthStart})::int AS prs_month
+          count(DISTINCT r."pullRequestId") FILTER (WHERE r."createdAt" >= ${w.from})::int AS prs_cur,
+          count(DISTINCT r."pullRequestId") FILTER (WHERE r."createdAt" < ${w.previousTo})::int AS prs_prev,
+          count(*) FILTER (WHERE r."createdAt" >= ${w.from})::int AS runs_cur,
+          count(*) FILTER (WHERE r."createdAt" < ${w.previousTo})::int AS runs_prev,
+          avg(r.score) FILTER (WHERE r."createdAt" >= ${w.from})::float8 AS avg_cur,
+          avg(r.score) FILTER (WHERE r."createdAt" < ${w.previousTo})::float8 AS avg_prev
         FROM "Review" r
-        WHERE r."repoId" = ANY(${ids}::text[])`,
-      prisma.$queryRaw<DayRow[]>`
+        WHERE r."repoId" = ANY(${ids}::text[]) AND r.status = 'done'
+          AND r."createdAt" >= ${w.previousFrom}
+          AND (r."createdAt" >= ${w.from} OR r."createdAt" < ${w.previousTo})`,
+      prisma.$queryRaw<ReviewDayRow[]>`
         SELECT date_trunc('day', r."createdAt") AS day,
-          avg(r.score) FILTER (WHERE r.status = 'done')::float8 AS avg_score,
-          count(*) FILTER (WHERE r.status = 'done')::int AS reviews,
-          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done')::int AS prs
+          coalesce(sum(r.score), 0)::float8 AS score_sum,
+          count(r.score)::int AS scored,
+          count(DISTINCT r."pullRequestId")::int AS prs
         FROM "Review" r
-        WHERE r."repoId" = ANY(${ids}::text[]) AND r."createdAt" >= ${from30}
+        WHERE r."repoId" = ANY(${ids}::text[]) AND r.status = 'done'
+          AND r."createdAt" >= ${w.from}
         GROUP BY 1`,
       prisma.$queryRaw<CostDayRow[]>`
         SELECT date_trunc('day', c."spentAt") AS day, coalesce(sum(c."costUsd"), 0)::float8 AS cost
         FROM "ReviewCost" c
-        WHERE c."repoId" = ANY(${ids}::text[]) AND c."spentAt" >= ${monthStart}
+        WHERE c."repoId" = ANY(${ids}::text[]) AND c."spentAt" >= ${w.from}
         GROUP BY 1`,
-      prisma.$queryRaw<SpendRow[]>`
-        SELECT c."repoId" AS repo_id, coalesce(sum(c."costUsd"), 0)::float8 AS spent
+      prisma.$queryRaw<MoneyRow[]>`
+        SELECT
+          coalesce(sum(c."costUsd") FILTER (WHERE c."spentAt" >= ${w.from}), 0)::float8 AS cost_cur,
+          coalesce(sum(c."costUsd") FILTER (
+            WHERE c."spentAt" < ${w.previousTo}), 0)::float8 AS cost_prev
         FROM "ReviewCost" c
-        WHERE c."repoId" = ANY(${ids}::text[]) AND c."spentAt" >= ${monthStart}
-        GROUP BY 1`,
+        WHERE c."repoId" = ANY(${ids}::text[])
+          AND c."spentAt" >= ${w.previousFrom}`,
+      prisma.$queryRaw<FeedbackRow[]>`
+        SELECT
+          count(*) FILTER (WHERE fb.outcome = 'useful' AND fb."createdAt" >= ${w.from})::int AS useful,
+          count(*) FILTER (WHERE fb.outcome = 'wrong' AND fb."createdAt" >= ${w.from})::int AS wrong,
+          count(*) FILTER (WHERE fb.outcome = 'useful' AND fb."createdAt" < ${w.previousTo})::int AS useful_prev,
+          count(*) FILTER (WHERE fb.outcome = 'wrong' AND fb."createdAt" < ${w.previousTo})::int AS wrong_prev
+        FROM "Feedback" fb
+          JOIN "Finding" f ON f.id = fb."findingId"
+          JOIN "Review" r ON r.id = f."reviewId"
+        WHERE r."repoId" = ANY(${ids}::text[])
+          AND fb."createdAt" >= ${w.previousFrom}`,
       prisma.repo.findMany({
         where: { id: { in: ids } },
         select: {
@@ -71,76 +94,79 @@ export const overviewService = {
           settings: { select: { monthlyBudgetUsd: true, threshold: true } },
         },
       }),
-      prisma.feedback.groupBy({
-        by: ['outcome'],
-        where: {
-          createdAt: { gte: windowStart(PRECISION_WINDOW_DAYS, now) },
-          finding: { review: { repoId: { in: ids } } },
-        },
-        _count: { _all: true },
-      }),
+      monthlySpend(ids, now),
       latestPerPullRequest(ids, LATEST_LIMIT),
     ]);
 
-    const t = totals[0] ?? {
-      prs_this: 0,
-      prs_last: 0,
-      avg_this: null,
-      avg_last: null,
-      spent: 0,
-      prs_month: 0,
+    const t = windows[0] ?? {
+      prs_cur: 0,
+      prs_prev: 0,
+      runs_cur: 0,
+      runs_prev: 0,
+      avg_cur: null,
+      avg_prev: null,
     };
-    const spentByRepo = new Map(spend.map((s) => [s.repo_id, s.spent]));
-    const budgets = repos.map((r) => presentBudget(r, spentByRepo.get(r.id) ?? 0, budgetLimit(r.settings)));
-    const useful = feedback.find((f) => f.outcome === 'useful')?._count._all ?? 0;
-    const wrong = feedback.find((f) => f.outcome === 'wrong')?._count._all ?? 0;
-    const byDay = (keys: string[]) =>
-      fillBuckets<DayRow, DayRow | null>(
-        keys,
-        days,
-        (d) => dayKey(d.day),
-        (d) => d,
-        () => null,
-      );
+    const m = money[0] ?? { cost_cur: 0, cost_prev: 0 };
+    const fb = feedback[0] ?? { useful: 0, wrong: 0, useful_prev: 0, wrong_prev: 0 };
+    const dayKeys = bucketKeys(w.from, w.to, 'day');
+    const scoreDays = shapeScoreBuckets(dayKeys, days, 'day');
 
-    const last14 = byDay(bucketKeys(windowStart(14, now), now, 'day'));
-    const monthCost = fillBuckets<CostDayRow, number>(
-      bucketKeys(monthStart, now, 'day'),
-      costDays,
-      (d) => dayKey(d.day),
-      (d) => d.cost,
-      () => 0,
-    );
-    const keys30 = bucketKeys(from30, now, 'day');
+    const budgets = repos.map((r) => ({
+      enabled: r.enabled,
+      budget: presentBudget(r, spend.get(r.id) ?? 0, budgetLimit(r.settings)),
+    }));
+    // The budget sums the same repos the spend comes from: enabled ones and any that spent this month.
+    const counted = budgets.filter((b) => b.enabled || b.budget.spentUsd > 0);
 
     return {
+      range,
+      window: { from: w.from.toISOString(), to: w.to.toISOString(), days: w.days, bucket: w.bucket },
       repoCount: repos.length,
-      prsReviewed: {
-        thisWeek: t.prs_this,
-        lastWeek: t.prs_last,
-        perDay: last14.map((d) => d?.prs ?? 0),
+      threshold: sharedThreshold(repos.map((r) => r.settings?.threshold ?? DEFAULT_THRESHOLD)),
+      score: {
+        current: roundTo(t.avg_cur, 1),
+        previous: roundTo(t.avg_prev, 1),
+        reviews: scoreDays.reduce((n, d) => n + d.reviews, 0),
+        buckets:
+          w.bucket === 'day' ? scoreDays : shapeScoreBuckets(bucketKeys(w.from, w.to, 'week'), days, 'week'),
+        days: scoreDays,
       },
-      avgScore: { thisWeek: roundTo(t.avg_this), lastWeek: roundTo(t.avg_last) },
-      precision: { useful, wrong, rate: precisionRate(useful, wrong), windowDays: PRECISION_WINDOW_DAYS },
-      cost: {
+      prsReviewed: { current: t.prs_cur, previous: t.prs_prev, perDay: shapePrsPerDay(dayKeys, days) },
+      reviewRuns: { current: t.runs_cur, previous: t.runs_prev },
+      precision: {
+        useful: fb.useful,
+        wrong: fb.wrong,
+        rate: precisionRate(fb.useful, fb.wrong),
+        previousRate: precisionRate(fb.useful_prev, fb.wrong_prev),
+      },
+      costPerPr: {
+        current: t.prs_cur > 0 ? roundTo(m.cost_cur / t.prs_cur, 6) : null,
+        previous: t.prs_prev > 0 ? roundTo(m.cost_prev / t.prs_prev, 6) : null,
+        perDay: shapeCostPerPr(dayKeys, days, costDays),
+      },
+      month: {
         monthStart: monthStart.toISOString(),
-        spentUsd: roundTo(t.spent, 6) ?? 0,
-        budgetUsd: budgets.filter((_, i) => repos[i]!.enabled).reduce((sum, b) => sum + b.budgetUsd, 0),
-        perDay: monthCost.map((c) => roundTo(c, 6) ?? 0),
-        avgPerPrUsd: t.prs_month > 0 ? roundTo(t.spent / t.prs_month, 6) : null,
+        spentUsd:
+          roundTo(
+            budgets.reduce((sum, b) => sum + b.budget.spentUsd, 0),
+            6,
+          ) ?? 0,
+        budgetUsd: counted.reduce((sum, b) => sum + b.budget.budgetUsd, 0),
       },
-      budgetReached: budgets.filter((b) => b.reached && repos.find((r) => r.id === b.repoId)?.enabled),
+      budgetReached: budgets.filter((b) => b.enabled && b.budget.reached).map((b) => b.budget),
       latestReviews: latest.map((r) => ({
         id: r.id,
         headSha: r.headSha,
         previousScore: r.previousScore,
         pullRequestId: r.pullRequestId,
+        repoId: r.repoId,
         repoFullName: r.repo.fullName,
         prNumber: r.pullRequest.number,
         prTitle: r.pullRequest.title,
         author: r.pullRequest.author,
         authorAvatarUrl: r.pullRequest.authorAvatarUrl,
         status: r.status,
+        stale: isStaleInFlight(r, now),
         skipReason: r.skipReason,
         score: r.score,
         label: r.label,
@@ -148,12 +174,6 @@ export const overviewService = {
         costUsd: decimalToNumber(r.costUsd),
         createdAt: r.createdAt.toISOString(),
       })),
-      scoreByDay: byDay(keys30).map((d, i) => ({
-        date: keys30[i]!,
-        avgScore: roundTo(d?.avg_score ?? null, 1),
-        reviews: d?.reviews ?? 0,
-      })),
-      threshold: sharedThreshold(repos.map((r) => r.settings?.threshold ?? DEFAULT_THRESHOLD)),
     };
   },
 };

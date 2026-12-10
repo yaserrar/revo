@@ -33,6 +33,27 @@ export function shapeScoreByRepo(
   });
 }
 
+/** One point per day with the number of scored reviews behind each repo's average (0 when none). */
+export function shapeScoreByRepoReviews(
+  keys: readonly string[],
+  rows: readonly ScoreRow[],
+  repoIds: readonly string[],
+): TrendsDto['scoreByRepoReviews'] {
+  const byDay = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const key = dayKey(r.day);
+    const day = byDay.get(key) ?? new Map<string, number>();
+    day.set(r.repo_id, r.reviews);
+    byDay.set(key, day);
+  }
+  return keys.map((date) => {
+    const day = byDay.get(date);
+    const point: { date: string } & Record<string, number | null | string> = { date };
+    for (const id of repoIds) point[id] = day?.get(id) ?? 0;
+    return point;
+  });
+}
+
 /** Confirmed findings per category per bucket; unknown categories are dropped. */
 export function shapeFindingsByCategory(
   keys: readonly string[],

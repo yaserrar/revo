@@ -1,5 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { InsightRange } from '@revo/shared';
 import { qk } from '~/lib/query-keys';
 import { overviewApi } from '~/services/api/overview';
 
-export const useOverview = () => useQuery({ queryKey: qk.overview(), queryFn: overviewApi.get });
+export const useOverview = (range: InsightRange) =>
+  useQuery({
+    queryKey: qk.overview(range),
+    queryFn: () => overviewApi.get(range),
+    placeholderData: keepPreviousData,
+  });

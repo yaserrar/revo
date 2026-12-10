@@ -377,28 +377,90 @@ describe('feedbackService', () => {
 });
 
 describe('overviewService', () => {
-  it('aggregates only accessible repos', async () => {
-    const o = await overviewService.get(onlyA(), now);
+  it('aggregates only accessible repos over the window', async () => {
+    const o = await overviewService.get(onlyA(), '7d', now);
+    expect(o.range).toBe('7d');
+    expect(o.window).toMatchObject({ days: 7, bucket: 'day' });
     expect(o.repoCount).toBe(1);
-    expect(o.prsReviewed.thisWeek).toBe(2);
-    expect(o.avgScore.thisWeek).toBe(91); // (76 + 96 + 100) / 3
-    expect(o.precision).toMatchObject({ useful: 1, wrong: 1, rate: 0.5 });
-    expect(o.cost.spentUsd).toBeCloseTo(0.35, 6);
-    expect(o.cost.budgetUsd).toBe(20);
+    expect(o.prsReviewed.current).toBe(2);
+    expect(o.reviewRuns.current).toBe(3);
+    expect(o.precision).toMatchObject({ useful: 1, wrong: 1, rate: 0.5, previousRate: null });
+    expect(o.month.spentUsd).toBeCloseTo(0.35, 6);
+    expect(o.month.budgetUsd).toBe(20);
+    expect(o.costPerPr.current).toBeCloseTo(0.175, 6);
     expect(o.budgetReached).toEqual([]);
     // One row per PR (its latest review), with the score of the review before it.
     expect(o.latestReviews.map((r) => r.status)).toEqual(['running', 'done', 'done']);
-    expect(o.latestReviews.find((r) => r.id === ids.r1new)).toMatchObject({ score: 96, previousScore: 76 });
+    expect(o.latestReviews.find((r) => r.id === ids.r1new)).toMatchObject({
+      score: 96,
+      previousScore: 76,
+      repoId: ids.repoA,
+      stale: false,
+    });
     expect(o.threshold).toBe(70);
-    expect(o.scoreByDay).toHaveLength(30);
-    expect(o.prsReviewed.perDay).toHaveLength(14);
+    expect(o.score.days).toHaveLength(7);
+    expect(o.score.buckets).toEqual(o.score.days);
+    expect(o.prsReviewed.perDay).toHaveLength(7);
+    expect(o.costPerPr.perDay).toHaveLength(7);
   });
 
-  it('reports a repo over budget', async () => {
+  it('takes the score from the window and compares it with the window before', async () => {
+    const o = await overviewService.get(onlyA(), '7d', now);
+    // The mean of the window's finished reviews, one value per review.
+    expect(o.score.current).toBe(90.7); // (76 + 96 + 100) / 3
+    expect(o.score.reviews).toBe(3);
+    const n = o.score.buckets.reduce((s, b) => s + b.reviews, 0);
+    const weighted = o.score.buckets.reduce((s, b) => s + (b.avgScore ?? 0) * b.reviews, 0) / n;
+    expect(Math.round(weighted * 10) / 10).toBe(o.score.current);
+    expect(o.score.previous).toBeNull();
+
+    // A finished review 8 days ago lands in the previous 7 days, never in the current ones.
+    const old = await prisma.review.create({
+      data: {
+        pullRequestId: ids.pr2,
+        repoId: ids.repoA,
+        headSha: 'f'.repeat(40),
+        status: 'done',
+        score: 60,
+        passed: false,
+        model: 'claude-sonnet-5-5',
+        createdAt: new Date(now.getTime() - 8 * 24 * HOUR),
+      },
+    });
+    try {
+      const withOld = await overviewService.get(onlyA(), '7d', now);
+      expect(withOld.score.current).toBe(90.7);
+      expect(withOld.score.previous).toBe(60);
+      expect(withOld.prsReviewed.previous).toBe(1);
+      expect(withOld.reviewRuns.previous).toBe(1);
+      const month = await overviewService.get(onlyA(), '30d', now);
+      expect(month.window.bucket).toBe('week');
+      expect(month.score.days).toHaveLength(30);
+      expect(month.score.current).toBe(83); // (76 + 96 + 100 + 60) / 4
+      expect(month.score.reviews).toBe(4);
+    } finally {
+      await prisma.review.delete({ where: { id: old.id } });
+    }
+  });
+
+  it('marks a running review without progress for 30 minutes as stale', async () => {
+    const running = await prisma.review.findFirstOrThrow({ where: { pullRequestId: ids.pr3 } });
+    await prisma.$executeRaw`UPDATE "Review" SET "updatedAt" = now() - interval '2 days' WHERE id = ${running.id}`;
+    try {
+      const o = await overviewService.get(onlyA(), '7d', new Date());
+      expect(o.latestReviews.find((r) => r.id === running.id)?.stale).toBe(true);
+    } finally {
+      await prisma.$executeRaw`UPDATE "Review" SET "updatedAt" = now() WHERE id = ${running.id}`;
+    }
+  });
+
+  it('reports a repo over budget and sums the budgets of the repos it counts', async () => {
     await prisma.repoSettings.create({ data: { repoId: ids.repoB, monthlyBudgetUsd: 2 } });
     try {
-      const o = await overviewService.get(both(), now);
+      const o = await overviewService.get(both(), '7d', now);
       expect(o.budgetReached.map((b) => b.repoFullName)).toEqual([`itest-${base}/beta`]);
+      expect(o.month.budgetUsd).toBe(22);
+      expect(o.month.spentUsd).toBeCloseTo(5.35, 6);
     } finally {
       await prisma.repoSettings.delete({ where: { repoId: ids.repoB } });
     }
@@ -409,18 +471,27 @@ describe('trendsService', () => {
   it('aggregates scores, categories, precision, cost and top files', async () => {
     const t = await trendsService.get(onlyA(), { range: '7d' }, now);
     expect(t.bucket).toBe('day');
-    expect(t.totals).toMatchObject({ reviews: 3, prs: 2, findings: 3 });
+    expect(t.totals).toMatchObject({ reviewRuns: 3, prsReviewed: 2, findings: 3, useful: 1, wrong: 1 });
     expect(t.totals.precision).toBe(0.5);
-    expect(t.totals.avgCostPerPrUsd).toBeCloseTo(0.175, 6);
+    expect(t.totals.costPerPrUsd).toBeCloseTo(0.175, 6);
     expect(t.scoreByRepo).toHaveLength(7);
+    expect(t.scoreByRepoReviews).toHaveLength(7);
+    expect(t.scoreByRepoReviews.reduce((n, p) => n + Number(p[ids.repoA]), 0)).toBe(3);
     expect(t.repos.map((r) => r.name)).toEqual(['alpha']);
     const categories = t.findingsByCategory.reduce(
       (sum, b) => sum + b.bug + b.security + b['missing-test'],
       0,
     );
     expect(categories).toBe(3);
-    expect(t.topFiles[0]).toMatchObject({ file: 'src/pricing.ts', findings: 2, majors: 1 });
+    expect(t.topFiles[0]).toMatchObject({
+      file: 'src/pricing.ts',
+      findings: 2,
+      majors: 1,
+      repoId: ids.repoA,
+    });
     expect(t.costByDay.reduce((s, d) => s + d.costUsd, 0)).toBeCloseTo(0.35, 6);
+    // Finished reviews only: the running review of PR 13 is not a review run.
+    expect(t.costByDay.reduce((s, d) => s + d.reviews, 0)).toBe(3);
   });
 
   it('uses weekly buckets for 30 days and refuses a repo without access', async () => {
@@ -428,6 +499,20 @@ describe('trendsService', () => {
     expect(t.bucket).toBe('week');
     expect(t.findingsByCategory.length).toBeGreaterThanOrEqual(5);
     expect(await httpStatus(trendsService.get(onlyA(), { range: '30d', repo: ids.repoB }, now))).toBe(404);
+  });
+
+  it('counts the same PRs reviewed, review runs and average score as the overview', async () => {
+    for (const range of ['7d', '30d', '90d'] as const) {
+      const [o, t] = await Promise.all([
+        overviewService.get(both(), range, now),
+        trendsService.get(both(), { range }, now),
+      ]);
+      expect(t.totals.prsReviewed).toBe(o.prsReviewed.current);
+      expect(t.totals.reviewRuns).toBe(o.reviewRuns.current);
+      expect(t.totals.avgScore).toBe(o.score.current);
+      expect(t.totals.precision).toBe(o.precision.rate);
+      expect(t.from).toBe(o.window.from);
+    }
   });
 });
 

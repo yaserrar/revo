@@ -23,19 +23,20 @@ async function noOverflow(page: Page) {
 test.describe('signed in as maya-chen (every repo)', () => {
   test.beforeEach(async ({ page }) => signIn(page));
 
-  test('overview shows the bento, the 30-day chart and the latest reviews', async ({ page }) => {
+  test('overview shows the bento, the daily chart and the latest reviews', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Maya');
-    for (const label of ['Average score · 7 days', 'Reviewed · 7d', 'Precision · 30d']) {
+    for (const label of ['Average score · 7 days', 'PRs reviewed · 7 days', 'Precision · 7 days']) {
       await expect(page.getByRole('heading', { name: label })).toBeVisible();
     }
-    await expect(page.getByText('Average score · 30 days')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Spent · [A-Z][a-z]+$/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Average score per day · 7 days' })).toBeVisible();
     const latest = page
       .getByRole('region', { name: /Fresh off the queue/ })
       .getByRole('listitem')
-      .getByRole('link');
+      .locator('[data-row-link]');
     await expect(latest).toHaveCount(10);
     await latest.nth(1).click();
-    await expect(page).toHaveURL(/\/prs\/[^/?]+\?review=/);
+    await expect(page).toHaveURL(/\/prs\/[^/?]+$/);
   });
 
   test('pull requests filter, search and paginate through the URL', async ({ page }) => {
@@ -136,8 +137,8 @@ test.describe('signed in as maya-chen (every repo)', () => {
     await expect(page.getByText('Score by repo')).toBeVisible();
     await page.getByRole('radio', { name: '7 days' }).click();
     await expect(page).toHaveURL(/range=7d/);
-    await expect(page.getByText('Average score per day · 7 days')).toBeVisible();
-    await expect(page.getByText('Hot files')).toBeVisible();
+    await expect(page.getByText('Average score per day · 7 days').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Most flagged files' })).toBeVisible();
   });
 
   test('the command menu searches pull requests', async ({ page }) => {

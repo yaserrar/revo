@@ -1,36 +1,69 @@
 'use client';
 
-import { Chart } from 'iconsax-react';
+import { ArrowRight, Chart } from 'iconsax-react';
+import Link from 'next/link';
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
+import { INSIGHT_RANGES, METRICS, RANGE_LABELS, windowedLabel, type InsightRange } from '@revo/shared';
 import { InstallCta } from '~/components/dashboard/install-cta';
 import { Panel } from '~/components/dashboard/panel';
+import { HowCounted, metricRows } from '~/components/overview/how-counted';
+import { RangeToggle } from '~/components/overview/range-toggle';
+import { repoPageHref } from '~/components/repo-page/repo-href';
+import { formatScoreValue } from '~/components/revo/charts';
 import { EmptyState } from '~/components/shared/empty-state';
 import { ErrorState } from '~/components/shared/error-state';
+import { Button } from '~/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
-import { Skeleton } from '~/components/ui/skeleton';
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { usePullRequestFilters } from '~/hooks/prs';
+import { useAppStatus } from '~/hooks/status';
 import { useTrends } from '~/hooks/trends';
-import { formatInt, formatPercent, formatUsd } from '~/lib/format';
+import { formatInt, formatMoney, formatPercentValue } from '~/lib/format';
 import { cn } from '~/lib/utils';
-import { TREND_RANGES } from '~/types/trends';
-import { CostChart, FindingsByCategoryChart, PrecisionChart, ScoreByRepoChart } from './trend-charts';
+import { TRENDS_DEFAULT_RANGE } from '~/schemas/trends';
+import type { TrendsDto } from '~/types/trends';
 import { TopFiles } from './top-files';
+import { CostChart, FindingsByCategoryChart, PrecisionChart, ScoreByRepoChart } from './trend-charts';
+import { TrendsSkeleton } from './trends-skeleton';
 
 const ALL = 'all';
-const RANGE_LABEL = { '7d': '7 days', '30d': '30 days', '90d': '90 days' } as const;
 
 const trendParsers = {
-  range: parseAsStringLiteral(TREND_RANGES).withDefault('30d'),
+  range: parseAsStringLiteral(INSIGHT_RANGES).withDefault(TRENDS_DEFAULT_RANGE),
   repo: parseAsString,
 };
 
-function Figure({ label, value, note }: { label: string; value: string; note?: string }) {
+const plural = (n: number, one: string, many: string) => `${formatInt(n)} ${n === 1 ? one : many}`;
+
+/** Definitions of the two Trends numbers that are not in the glossary. */
+const FINDINGS_ROW = {
+  label: 'Findings',
+  unit: 'confirmed',
+  definition: 'Problems Revo raised and confirmed in finished reviews in the window (pass 2 kept them).',
+};
+const SPENT_ROW = {
+  label: 'Spent',
+  unit: 'USD',
+  definition: 'Money spent on reviews in the window, counted on the day it was spent.',
+};
+
+function Figure({
+  label,
+  definition,
+  value,
+  note,
+}: {
+  label: string;
+  definition: string;
+  value: string;
+  note?: string;
+}) {
   return (
     <div className="min-w-0 px-5 py-5 sm:px-6">
-      <p className="eyebrow truncate">{label}</p>
+      <h3 className="text-[13px] leading-snug font-medium text-ink-soft lg:min-h-[2lh]" title={definition}>
+        {label}
+      </h3>
       <p className="display tabular mt-3 truncate text-[2.6rem] leading-none">{value}</p>
-      {note ? <p className="mt-2 truncate font-mono text-[0.6875rem] text-muted-foreground">{note}</p> : null}
+      {note ? <p className="mt-2 text-xs text-muted-foreground">{note}</p> : null}
     </div>
   );
 }
@@ -43,27 +76,9 @@ export function TrendsView({ installUrl }: { installUrl: string | null }) {
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-3">
-      <ToggleGroup
-        type="single"
-        value={range}
-        onValueChange={(v) => v && void setParams({ range: v as (typeof TREND_RANGES)[number] })}
-        size="sm"
-        aria-label="Period"
-        className="gap-0.5 rounded-full border border-border bg-card p-0.5"
-      >
-        {TREND_RANGES.map((r) => (
-          <ToggleGroupItem
-            key={r}
-            value={r}
-            aria-label={RANGE_LABEL[r]}
-            className="h-7 rounded-full px-3 font-mono text-xs data-[state=on]:bg-foreground data-[state=on]:text-background aria-pressed:bg-foreground aria-pressed:text-background"
-          >
-            {r}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <RangeToggle value={range} onChange={(r) => void setParams({ range: r })} />
       <Select value={repo ?? ALL} onValueChange={(v) => void setParams({ repo: v === ALL ? null : v })}>
-        <SelectTrigger size="sm" className="h-8 min-w-44 rounded-full bg-card" aria-label="Repo">
+        <SelectTrigger size="sm" className="hit-area h-8 min-w-44 rounded-full bg-card" aria-label="Repo">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -75,64 +90,102 @@ export function TrendsView({ installUrl }: { installUrl: string | null }) {
           ))}
         </SelectContent>
       </Select>
+      {repo && data?.repos.length === 1 && data.repos[0]!.id === repo ? (
+        <Button asChild variant="ghost" size="sm">
+          <Link href={repoPageHref(repo, { range })}>
+            Open the {data.repos[0]!.name} page
+            <ArrowRight className="size-4" />
+          </Link>
+        </Button>
+      ) : null}
     </div>
   );
 
   if (trends.isPending)
     return (
-      <div className="space-y-4" aria-busy="true" aria-label="Loading trends">
+      <div className="space-y-4">
         {toolbar}
-        <Skeleton className="h-28 rounded-3xl" />
-        <Skeleton className="h-96 rounded-3xl" />
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-80 rounded-3xl" />
-          <Skeleton className="h-80 rounded-3xl" />
-        </div>
+        <TrendsSkeleton />
       </div>
     );
   if (trends.isError)
     return (
       <div className="space-y-4">
         {toolbar}
-        <ErrorState message={trends.error.message} onRetry={() => void trends.refetch()} />
+        <ErrorState error={trends.error} onRetry={() => void trends.refetch()} />
       </div>
     );
   if (!data) return null;
   // No repo to show yet: the install step, without empty KPIs and a repo picker with nothing in it.
   if (data.repos.length === 0) return <InstallCta installUrl={installUrl} />;
 
+  return (
+    <div
+      className={cn('space-y-4 transition-opacity', trends.isPlaceholderData && 'opacity-70')}
+      aria-busy={trends.isPlaceholderData}
+    >
+      {toolbar}
+      <TrendsBody data={data} />
+    </div>
+  );
+}
+
+function TrendsBody({ data }: { data: TrendsDto }) {
+  const blocked = useAppStatus().data?.blocked;
   const t = data.totals;
-  const period = RANGE_LABEL[data.range];
+  const r: InsightRange = data.range;
+  const span = RANGE_LABELS[r];
+  const votes = t.useful + t.wrong;
 
   return (
-    <div className={cn('space-y-4 transition-opacity', trends.isPlaceholderData && 'opacity-70')}>
-      {toolbar}
-
+    <>
       <section
-        aria-label={`Totals over ${period}`}
-        className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-border bg-border shadow-card sm:grid-cols-3 lg:grid-cols-6 [&>*]:bg-card"
+        aria-label={`Totals over ${span}`}
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-border bg-border shadow-card sm:grid-cols-3 lg:grid-cols-6 *:bg-card"
       >
         <Figure
-          label="Avg score"
-          value={t.avgScore === null ? '—' : String(Math.round(t.avgScore))}
-          note="/ 100"
+          label={windowedLabel('avgScore', r)}
+          definition={METRICS.avgScore.definition}
+          value={t.avgScore === null ? '—' : formatScoreValue(t.avgScore)}
+          note={METRICS.avgScore.unit}
         />
-        <Figure label="Reviews" value={formatInt(t.reviews)} note={`${formatInt(t.prs)} PRs`} />
-        <Figure label="Findings" value={formatInt(t.findings)} note="confirmed" />
         <Figure
-          label="Precision"
-          value={t.precision === null ? '—' : formatPercent(t.precision)}
-          note="marked useful"
+          label={windowedLabel('prsReviewed', r)}
+          definition={METRICS.prsReviewed.definition}
+          value={formatInt(t.prsReviewed)}
+          note={plural(t.reviewRuns, 'review run', 'review runs')}
         />
-        <Figure label="Spent" value={formatUsd(t.costUsd)} note={period} />
         <Figure
-          label="Per PR"
-          value={t.avgCostPerPrUsd === null ? '—' : formatUsd(t.avgCostPerPrUsd)}
-          note="average cost"
+          label={`${FINDINGS_ROW.label} · ${span}`}
+          definition={FINDINGS_ROW.definition}
+          value={formatInt(t.findings)}
+          note={FINDINGS_ROW.unit}
+        />
+        <Figure
+          label={windowedLabel('precision', r)}
+          definition={METRICS.precision.definition}
+          value={t.precision === null ? '—' : `${formatPercentValue(t.precision)}%`}
+          note={
+            votes === 0
+              ? 'no votes yet'
+              : `voted useful · ${formatInt(t.useful)} of ${plural(votes, 'vote', 'votes')}`
+          }
+        />
+        <Figure
+          label={`${SPENT_ROW.label} · ${span}`}
+          definition={SPENT_ROW.definition}
+          value={formatMoney(t.costUsd)}
+          note="all review runs"
+        />
+        <Figure
+          label={windowedLabel('costPerPr', r)}
+          definition={METRICS.costPerPr.definition}
+          value={t.costPerPrUsd === null ? '—' : formatMoney(t.costPerPrUsd)}
+          note="spent ÷ PRs reviewed"
         />
       </section>
 
-      {t.reviews === 0 ? (
+      {t.reviewRuns === 0 ? (
         <EmptyState
           icon={Chart}
           title="Nothing reviewed in this period"
@@ -140,34 +193,60 @@ export function TrendsView({ installUrl }: { installUrl: string | null }) {
         />
       ) : (
         <>
-          <Panel eyebrow={`Average score per day · ${period}`} title="Score by repo">
-            <ScoreByRepoChart data={data} />
+          <Panel
+            eyebrow={`Average score per day · ${span}`}
+            title="Score by repo"
+            labelledBy="trends-score-title"
+          >
+            <ScoreByRepoChart data={data} blocked={blocked} />
           </Panel>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-            <Panel eyebrow={`Confirmed findings · per ${data.bucket}`} title="What Revo catches">
+            <Panel
+              eyebrow={`Confirmed findings · per ${data.bucket}`}
+              title="What Revo catches"
+              labelledBy="trends-categories-title"
+            >
               <FindingsByCategoryChart data={data} />
             </Panel>
-            <Panel eyebrow={`Feedback marked useful · per ${data.bucket}`} title="Precision">
+            <Panel
+              eyebrow={`Votes marked useful · per ${data.bucket}`}
+              title="Precision"
+              labelledBy="trends-precision-title"
+            >
               <PrecisionChart data={data} />
             </Panel>
           </div>
 
           <Panel
-            eyebrow={`Cost per day · ${period}`}
-            title={t.avgCostPerPrUsd === null ? 'Cost' : `${formatUsd(t.avgCostPerPrUsd)} per PR`}
+            eyebrow={`Spent per day · ${span}`}
+            title={t.costPerPrUsd === null ? 'Cost' : `${formatMoney(t.costPerPrUsd)} per PR`}
+            labelledBy="trends-cost-title"
           >
-            <CostChart data={data} />
+            <CostChart data={data} blocked={blocked} />
           </Panel>
-          <Panel eyebrow="Most findings · top 10" title="Hot files">
+          <Panel
+            eyebrow="Confirmed findings · top 10"
+            title="Most flagged files"
+            labelledBy="trends-files-title"
+          >
             {data.topFiles.length > 0 ? (
-              <TopFiles files={data.topFiles} />
+              <TopFiles files={data.topFiles} range={r} />
             ) : (
               <p className="text-sm text-muted-foreground">No confirmed findings in this period.</p>
             )}
           </Panel>
         </>
       )}
-    </div>
+
+      <HowCounted
+        rows={[
+          ...metricRows(['avgScore', 'prsReviewed', 'reviewRuns', 'precision', 'costPerPr']),
+          FINDINGS_ROW,
+          SPENT_ROW,
+        ]}
+        note={`Days are UTC. The last ${span} end now (today counts as a day). Charts with weekly buckets use ISO weeks starting on Monday; the first week may start before the window.`}
+      />
+    </>
   );
 }

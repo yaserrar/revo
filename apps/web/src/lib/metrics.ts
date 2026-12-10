@@ -56,3 +56,23 @@ export function scoreAxisFloor(values: readonly (number | null)[], threshold: nu
   const low = Math.min(threshold ?? 100, ...present);
   return Math.max(0, Math.floor((low - 10) / 10) * 10);
 }
+
+/** 84 → "84", 80.67 → "80.7". */
+function scoreText(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+/**
+ * The overview's score headline (spec F4), from the window's mean and the
+ * previous window's: "Down 9 points vs the previous 7 days (89 → 80)", "Up 4
+ * points …", "About the same as the previous 7 days" (|Δ| < 1), "No reviews
+ * in the previous 7 days". `span` names the window ("7 days").
+ */
+export function scoreChangeText(current: number | null, previous: number | null, span: string): string {
+  if (current === null) return `No reviews in the last ${span}`;
+  if (previous === null) return `No reviews in the previous ${span}`;
+  const d = roundTo(current - previous, 1)!;
+  if (Math.abs(d) < 1) return `About the same as the previous ${span}`;
+  const points = `${scoreText(Math.abs(d))} ${Math.abs(d) === 1 ? 'point' : 'points'}`;
+  return `${d > 0 ? 'Up' : 'Down'} ${points} vs the previous ${span} (${scoreText(previous)} → ${scoreText(current)})`;
+}
