@@ -4,7 +4,15 @@ import * as React from 'react';
 import { Command as CommandPrimitive } from 'cmdk';
 import { cn } from '~/lib/utils';
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
+import { Dialog as DialogPrimitive } from 'radix-ui';
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from '~/components/ui/dialog';
 import { InputGroup, InputGroupAddon } from '~/components/ui/input-group';
 import { SearchNormal1, Check } from 'iconsax-react';
 
@@ -21,34 +29,46 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
   );
 }
 
+/**
+ * The ⌘K dialog. Its overlay is `w-screen` so it also covers the scrollbar
+ * gutter (`scrollbar-gutter: stable` keeps one while the page scroll is locked).
+ */
 function CommandDialog({
   title = 'Command Palette',
   description = 'Search for a command to run...',
   children,
   className,
-  showCloseButton = false,
+  contentProps,
+  commandProps,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
   description?: string;
   className?: string;
-  showCloseButton?: boolean;
+  /** Forwarded to the dialog content (e.g. `onCloseAutoFocus` to choose where focus goes back). */
+  contentProps?: Omit<React.ComponentProps<typeof DialogPrimitive.Content>, 'children' | 'className'>;
+  /** Forwarded to the cmdk root (e.g. `filter`). */
+  commandProps?: Omit<React.ComponentProps<typeof CommandPrimitive>, 'children'>;
 }) {
   return (
     <Dialog {...props}>
-      <DialogContent
-        className={cn(
-          'top-[max(1rem,18dvh)] translate-y-0 gap-0 overflow-hidden rounded-2xl! p-0 sm:max-w-xl',
-          className,
-        )}
-        showCloseButton={showCloseButton}
-      >
-        <DialogHeader className="sr-only">
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <Command>{children}</Command>
-      </DialogContent>
+      <DialogPortal>
+        <DialogOverlay className="w-screen" />
+        <DialogPrimitive.Content
+          data-slot="dialog-content"
+          className={cn(
+            'fixed top-[max(1rem,18dvh)] left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-border bg-popover p-0 text-sm text-popover-foreground shadow-elevated duration-150 outline-none sm:max-w-xl data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            className,
+          )}
+          {...contentProps}
+        >
+          <DialogHeader className="sr-only">
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+          <Command {...commandProps}>{children}</Command>
+        </DialogPrimitive.Content>
+      </DialogPortal>
     </Dialog>
   );
 }
@@ -124,7 +144,7 @@ function CommandItem({ className, children, ...props }: React.ComponentProps<typ
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:**:[svg]:text-foreground",
+        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground dark:data-selected:bg-accent dark:data-selected:before:absolute dark:data-selected:before:inset-y-1 dark:data-selected:before:left-0 dark:data-selected:before:w-0.5 dark:data-selected:before:rounded-full dark:data-selected:before:bg-accent-brand [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:**:[svg]:text-foreground",
         className,
       )}
       {...props}

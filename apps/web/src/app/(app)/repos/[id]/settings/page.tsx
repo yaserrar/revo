@@ -1,9 +1,7 @@
-import type { Metadata } from 'next';
-import { RepoSettingsView } from '~/components/repos/repo-settings-view';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Repo settings' };
-
-export default async function RepoSettingsPage({ params }: { params: Promise<{ id: string }> }) {
+/** The settings moved into the repo page; the browser keeps `#budget` across the redirect. */
+export default async function RepoSettingsRedirect({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <RepoSettingsView id={id} />;
+  redirect(`/repos/${encodeURIComponent(id)}?tab=settings`);
 }

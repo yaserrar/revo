@@ -1,35 +1,40 @@
 'use client';
 
-import { ArrowLeft, ExportSquare } from 'iconsax-react';
-import Link from 'next/link';
-import { EFFECTIVE_AI_ACCESS_LABELS, modelName } from '@revo/shared';
-import { MetaItem, PageHeader } from '~/components/layout/page-header';
+import { useEffect, useRef } from 'react';
 import { ErrorState } from '~/components/shared/error-state';
-import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
 import { useRepoSettings } from '~/hooks/repos';
-import { formatDateTime, formatUsd } from '~/lib/format';
+import { formatDateTime } from '~/lib/format';
 import { ApiError } from '~/services/api/client';
 import { RepoSettingsForm } from './repo-settings-form';
 
-export function RepoSettingsView({ id }: { id: string }) {
-  const { data, isPending, isError, error, refetch } = useRepoSettings(id);
+/**
+ * `#budget` links (budget banners, `/repos/<id>/settings#budget`) land before the
+ * settings have loaded; once they are there, scroll to section 07, once per visit.
+ */
+function useScrollToBudgetOnce(ready: boolean) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    if (window.location.hash !== '#budget') return;
+    requestAnimationFrame(() => document.getElementById('budget')?.scrollIntoView({ block: 'start' }));
+  }, [ready]);
+}
 
-  const back = (
-    <Link
-      href="/repos"
-      className="eyebrow mb-8 inline-flex items-center gap-1.5 rounded-md transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
-      <ArrowLeft className="size-3.5" />
-      Repos
-    </Link>
-  );
+/**
+ * The Settings tab of the repo page (spec N1): every repo setting, with the
+ * unsaved-changes guard and kept drafts (F17). No page header and no back link:
+ * the repo page around it has both.
+ */
+export function RepoSettingsTab({ repoId }: { repoId: string }) {
+  const { data, isPending, isError, error, refetch } = useRepoSettings(repoId);
+  useScrollToBudgetOnce(data !== undefined);
 
   if (isPending)
     return (
       <div aria-busy="true" aria-label="Loading settings" className="space-y-8">
-        {back}
-        <Skeleton className="h-16 w-2/3" />
+        <Skeleton className="h-4 w-80 max-w-full" />
         <Skeleton className="h-64 rounded-3xl" />
         <Skeleton className="h-48 rounded-3xl" />
       </div>
@@ -37,43 +42,23 @@ export function RepoSettingsView({ id }: { id: string }) {
   if (isError) {
     const missing = error instanceof ApiError && error.status === 404;
     return (
-      <>
-        {back}
-        <ErrorState
-          title={missing ? 'Repo not found' : 'This did not load'}
-          message={missing ? 'It does not exist, or you cannot access it on GitHub.' : error.message}
-          onRetry={missing ? undefined : () => void refetch()}
-        />
-      </>
+      <ErrorState
+        title={missing ? 'Repo not found' : 'The settings did not load'}
+        message={missing ? 'It does not exist, or you cannot access it on GitHub.' : undefined}
+        error={missing ? undefined : error}
+        onRetry={missing ? undefined : () => void refetch()}
+      />
     );
   }
 
   return (
     <>
-      {back}
-      <PageHeader
-        eyebrow={`${data.repo.owner} · settings`}
-        title={data.repo.name}
-        description="Changes apply to the next review. Reviews already posted keep the settings they ran with."
-        actions={
-          <Button asChild variant="outline">
-            <a href={data.repo.url} target="_blank" rel="noreferrer">
-              Open on GitHub
-              <ExportSquare className="size-4" />
-            </a>
-          </Button>
-        }
-        meta={
-          <>
-            <MetaItem label="Model">{modelName(data.settings.model)}</MetaItem>
-            <MetaItem label="Paid by">{EFFECTIVE_AI_ACCESS_LABELS[data.aiAccess.effective]}</MetaItem>
-            <MetaItem label="Spent">
-              {formatUsd(data.budget.spentUsd)} / {formatUsd(data.budget.budgetUsd)}
-            </MetaItem>
-            <MetaItem label="Saved">{formatDateTime(data.settings.updatedAt)}</MetaItem>
-          </>
-        }
-      />
+      <p className="mb-2 text-sm text-pretty text-muted-foreground">
+        Changes apply to the next review. Reviews already posted keep the settings they ran with.{' '}
+        <span className="font-mono text-xs whitespace-nowrap">
+          Saved {formatDateTime(data.settings.updatedAt)}
+        </span>
+      </p>
       <RepoSettingsForm page={data} />
     </>
   );
