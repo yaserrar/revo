@@ -3,6 +3,7 @@ import { Prisma } from '@revo/db';
 import {
   canRequestReview,
   DEFAULT_REPO_SETTINGS,
+  DEFAULT_THRESHOLD,
   FREE_PAUSED_TEXT,
   freeLimitText,
   isStaleInFlight,
@@ -12,10 +13,11 @@ import {
   startOfNextUtcMonth,
   type PullRequestSummaryDto,
 } from '@revo/shared';
-import { formatUsd } from '~/lib/format';
+import { formatMoney } from '~/lib/format';
 import type {
   PullRequestDetailDto,
   PullRequestFiltersDto,
+  PullRequestHeadlineDto,
   ReviewAgainBlock,
   ReviewAgainResultDto,
 } from '~/types/pull-request';
@@ -23,7 +25,7 @@ import type { BudgetDto } from '~/types/repo';
 import { prisma } from '../../config/prisma';
 import { budgetReached, conflict, forbidden, notFound } from '../../http/errors';
 import { queueReview } from '../github/review-start.service';
-import { presentPullRequestSummary } from '../../presenters/pull-request.presenter';
+import { presentPullRequestSummary, severityCounts } from '../../presenters/pull-request.presenter';
 import { repoUrl } from '../../presenters/repo.presenter';
 import { presentReview } from '../../presenters/review.presenter';
 import { accountAccess, freeTierState } from '../accounts/accounts.service';
@@ -102,7 +104,7 @@ function blockReason(block: ReviewAgainBlock, budget: BudgetDto, pr: LoadedPullR
     case 'free_paused':
       return FREE_PAUSED_TEXT;
     case 'budget':
-      return `This repo reached its monthly budget of ${formatUsd(budget.budgetUsd)}.`;
+      return `This repo reached its monthly budget of ${formatMoney(budget.budgetUsd)}.`;
     case 'disabled':
       return 'Reviews are turned off for this repo.';
     case 'not_open':
@@ -191,10 +193,11 @@ export const pullRequestsService = {
     const ids = pageRows.map((r) => r.id);
     const rows = await prisma.pullRequest.findMany({ where: { id: { in: ids } }, include: SUMMARY_INCLUDE });
     const byId = new Map(rows.map((r) => [r.id, r]));
+    const now = new Date();
     return {
       items: ids.flatMap((id) => {
         const row = byId.get(id);
-        return row ? [presentPullRequestSummary(row)] : [];
+        return row ? [presentPullRequestSummary(row, now)] : [];
       }),
       ...pageMeta(countRows[0]?.total ?? 0, q.page, q.pageSize),
     };
@@ -218,8 +221,25 @@ export const pullRequestsService = {
     return { repos, authors: authors.map((a) => a.author) };
   },
 
+  /**
+   * Number, title and review scores of a PR the user can see, or null (unknown
+   * id or another user's repo): the page answers 404 and names itself with it.
+   */
+  async headline(id: string, repoIds: string[]): Promise<PullRequestHeadlineDto | null> {
+    if (repoIds.length === 0) return null;
+    return prisma.pullRequest.findFirst({
+      where: { id, repoId: { in: repoIds } },
+      select: {
+        number: true,
+        title: true,
+        reviews: { orderBy: { createdAt: 'desc' }, select: { status: true, score: true } },
+      },
+    });
+  },
+
   async detail(id: string, repoIds: string[], userId: string): Promise<PullRequestDetailDto> {
     const pr = await loadPullRequest(id, repoIds);
+    const now = new Date();
     const budget = await budgetFor(pr.repo);
     const block = reviewAgainBlock(
       pr,
@@ -228,7 +248,7 @@ export const pullRequestsService = {
       await freeTierBlock(pr),
     );
     return {
-      ...presentPullRequestSummary(pr),
+      ...presentPullRequestSummary(pr, now),
       body: pr.body,
       headSha: pr.headSha,
       repo: {
@@ -237,7 +257,12 @@ export const pullRequestsService = {
         url: repoUrl(pr.repo.fullName),
         enabled: pr.repo.enabled,
       },
-      reviews: pr.reviews.map(presentReview),
+      reviews: pr.reviews.map((r) => presentReview(r, now)),
+      blockersByReview: Object.fromEntries(
+        pr.reviews.filter((r) => r.status === 'done').map((r) => [r.id, severityCounts(r.findings).blocker]),
+      ),
+      threshold: pr.repo.settings?.threshold ?? DEFAULT_THRESHOLD,
+      thresholdSince: pr.repo.settings?.updatedAt.toISOString() ?? null,
       budget,
       reviewAgain: { allowed: block === null, block, reason: blockReason(block, budget, pr) },
     };

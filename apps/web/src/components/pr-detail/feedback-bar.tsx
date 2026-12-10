@@ -126,7 +126,7 @@ export function FeedbackBar({
           </Button>
         ) : null}
         <span
-          className="ml-auto font-mono text-[0.6875rem] text-muted-foreground"
+          className="ml-auto font-mono text-xs text-muted-foreground"
           title="Dashboard answers, 👍/👎 on Revo's GitHub comment, and fixes pushed after the review"
         >
           <span className="sr-only">Team feedback: </span>
@@ -155,7 +155,7 @@ export function FeedbackBar({
             className="bg-card"
           />
           <div className="flex items-center gap-2">
-            <span className="tabular mr-auto font-mono text-[0.6875rem] text-muted-foreground">
+            <span className="tabular mr-auto font-mono text-xs text-muted-foreground">
               {note.length} / {NOTE_MAX}
             </span>
             <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>

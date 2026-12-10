@@ -6,14 +6,21 @@ import { ScoreBadge, ScoreDelta } from '~/components/revo/score-badge';
 import { formatRelative, shortSha } from '~/lib/format';
 import { cn } from '~/lib/utils';
 
-/** Every review of the PR, newest first; selecting one opens it. */
+/**
+ * Every review of the PR, newest first; selecting one opens it. The shown row
+ * is a raised ink row (a raised card with an accent border in dark, like the
+ * hero tile); the latest row carries a "Latest" chip, so while an earlier
+ * result is shown both rows stand out.
+ */
 export function ReviewHistory({
   reviews,
   selectedId,
+  blockersByReview,
   onSelect,
 }: {
   reviews: ReviewDto[];
   selectedId: string | null;
+  blockersByReview: Record<string, number>;
   onSelect: (id: string) => void;
 }) {
   const now = new Date();
@@ -27,6 +34,7 @@ export function ReviewHistory({
       {reviews.map((r, i) => {
         const older = reviews.slice(i + 1).find((x) => x.status === 'done' && x.score !== null);
         const selected = r.id === selectedId;
+        const soft = selected ? 'text-background/75 dark:text-ink-soft' : 'text-ink-soft';
         return (
           <li key={r.id} className="relative">
             <button
@@ -34,42 +42,37 @@ export function ReviewHistory({
               onClick={() => onSelect(r.id)}
               aria-current={selected ? 'true' : undefined}
               className={cn(
-                'flex w-full items-center gap-3 rounded-2xl py-2.5 pr-3 pl-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                selected ? 'bg-foreground text-background' : 'hover:bg-paper-sunken',
+                'flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl py-2.5 pr-3 pl-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selected
+                  ? 'bg-foreground text-background dark:bg-card dark:text-foreground dark:shadow-elevated dark:ring-1 dark:ring-accent-brand/50'
+                  : 'hover:bg-paper-sunken',
               )}
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  'relative z-10 size-[0.875rem] shrink-0 rounded-full border-2 ml-[0.625rem]',
-                  selected ? 'border-background bg-accent-brand' : 'border-border bg-card',
+                  'relative z-10 ml-[0.625rem] size-[0.875rem] shrink-0 rounded-full border-2',
+                  selected ? 'border-background bg-accent-brand dark:border-card' : 'border-border bg-card',
                 )}
               />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 font-mono text-xs">
-                  <span>{shortSha(r.headSha)}</span>
-                  {r.trigger === 'manual' ? (
-                    <span className={cn('eyebrow text-[0.5625rem]', selected && 'text-background/70')}>
-                      manual
-                    </span>
-                  ) : null}
+              <span className="min-w-0 flex-1 basis-32">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-mono text-xs">{shortSha(r.headSha)}</span>
                   {i === 0 ? (
                     <span
                       className={cn(
-                        'eyebrow text-[0.5625rem]',
-                        selected ? 'text-background/70' : 'text-accent-brand-ink',
+                        'rounded-full px-1.5 py-px text-xs leading-tight whitespace-nowrap',
+                        selected
+                          ? 'bg-background/15 text-background dark:bg-accent-brand-soft dark:text-accent-brand-ink'
+                          : 'bg-accent-brand-soft text-accent-brand-ink',
                       )}
                     >
-                      latest
+                      Latest
                     </span>
                   ) : null}
+                  {r.trigger === 'manual' ? <span className={cn('text-xs', soft)}>Manual</span> : null}
                 </span>
-                <span
-                  className={cn(
-                    'mt-1 block font-mono text-[0.6875rem]',
-                    selected ? 'text-background/70' : 'text-muted-foreground',
-                  )}
-                >
+                <span className={cn('mt-1 block text-xs', soft)}>
                   {formatRelative(r.createdAt, now)}
                   {r.status === 'done' && older?.score != null && r.score !== null ? (
                     <>
@@ -77,16 +80,26 @@ export function ReviewHistory({
                       <ScoreDelta
                         from={older.score}
                         to={r.score}
-                        className={cn('text-[0.6875rem]', selected && '[&_span]:text-background/80')}
+                        className={cn(selected && '[&_span]:text-background/80 dark:[&_span]:text-ink-soft')}
                       />
                     </>
                   ) : null}
                 </span>
               </span>
               {r.status === 'done' ? (
-                <ScoreBadge score={r.score} className="shrink-0" />
+                <ScoreBadge
+                  score={r.score}
+                  passed={r.passed}
+                  blockers={blockersByReview[r.id]}
+                  className="ml-auto shrink-0"
+                />
               ) : (
-                <ReviewStatusChip status={r.status} skipReason={r.skipReason} className="shrink-0" />
+                <ReviewStatusChip
+                  status={r.status}
+                  skipReason={r.skipReason}
+                  stale={r.stale}
+                  className="ml-auto shrink-0"
+                />
               )}
             </button>
           </li>

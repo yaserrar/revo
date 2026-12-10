@@ -1,6 +1,6 @@
 'use client';
 
-import { AddCircle } from 'iconsax-react';
+import type { Icon } from 'iconsax-react';
 import type { ReactNode } from 'react';
 import { Button } from '~/components/ui/button';
 import {
@@ -17,19 +17,32 @@ import { cn } from '~/lib/utils';
 
 export type FacetOption = { value: string; label: string; icon?: ReactNode };
 
-/** Multi-select filter in a popover (searchable when there are many options). */
+/** Plain substring match on the label (item values are ids, which must never match by accident). */
+function matchLabel(value: string, search: string, keywords?: string[]): number {
+  const text = (keywords?.length ? keywords.join(' ') : value).toLowerCase();
+  return text.includes(search.trim().toLowerCase()) ? 1 : 0;
+}
+
+/**
+ * Multi-select filter in a popover. Focus lands in the filter input, so the
+ * arrows move through the options and Enter toggles one (spec F11). Items are
+ * keyed by id (two repos may share a name) and matched by label.
+ */
 export function FacetFilter({
   title,
+  icon: TitleIcon,
+  placeholder,
   options,
   selected,
   onChange,
-  searchable = false,
 }: {
   title: string;
+  icon: Icon;
+  /** Filter input placeholder, e.g. "Filter repos". */
+  placeholder: string;
   options: FacetOption[];
   selected: string[];
   onChange: (values: string[]) => void;
-  searchable?: boolean;
 }) {
   const set = new Set(selected);
   const toggle = (value: string) => {
@@ -39,6 +52,7 @@ export function FacetFilter({
     onChange(options.filter((o) => next.has(o.value)).map((o) => o.value));
   };
   const chosen = options.filter((o) => set.has(o.value));
+  const name = title.toLowerCase();
 
   return (
     <Popover>
@@ -46,43 +60,34 @@ export function FacetFilter({
         <Button
           variant="outline"
           size="sm"
+          aria-label={chosen.length > 0 ? `${title} filter, ${chosen.length} selected` : `${title} filter`}
           className={cn(
-            'h-9 gap-1.5 border-dashed',
+            'h-9 max-w-full gap-1.5 border-dashed',
             chosen.length > 0 && 'border-solid border-foreground/30',
           )}
         >
-          <AddCircle className={cn('size-4', chosen.length > 0 && 'rotate-45 text-muted-foreground')} />
+          <TitleIcon className="icon-crisp size-4" />
           {title}
-          {chosen.length > 0 ? (
-            <span className="ml-1 flex items-center gap-1 border-l border-border pl-2">
-              {chosen.length > 2 ? (
-                <span className="rounded-full bg-foreground px-1.5 font-mono text-[0.6875rem] text-background">
-                  {chosen.length}
-                </span>
-              ) : (
-                chosen.map((o) => (
-                  <span
-                    key={o.value}
-                    className="max-w-28 truncate rounded-full bg-muted px-2 font-mono text-[0.6875rem]"
-                  >
-                    {o.label}
-                  </span>
-                ))
-              )}
+          {chosen[0] ? (
+            <span className="flex min-w-0 items-center gap-1 text-ink-soft">
+              <span aria-hidden="true">·</span>
+              <span className="max-w-28 truncate text-foreground">{chosen[0].label}</span>
+              {chosen.length > 1 ? <span className="tabular">+{chosen.length - 1}</span> : null}
             </span>
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 p-0" align="start">
-        <Command>
-          {searchable ? <CommandInput placeholder={title} /> : null}
+      <PopoverContent className="w-64 p-0" align="start" aria-label={`Filter by ${name}`}>
+        <Command filter={matchLabel}>
+          <CommandInput placeholder={placeholder} aria-label={placeholder} />
           <CommandList>
-            <CommandEmpty>No match.</CommandEmpty>
+            <CommandEmpty>No {name} matches.</CommandEmpty>
             <CommandGroup>
               {options.map((o) => (
                 <CommandItem
                   key={o.value}
-                  value={o.label}
+                  value={o.value}
+                  keywords={[o.label]}
                   onSelect={() => toggle(o.value)}
                   data-checked={set.has(o.value)}
                 >
@@ -96,8 +101,12 @@ export function FacetFilter({
               <>
                 <CommandSeparator />
                 <CommandGroup>
-                  <CommandItem onSelect={() => onChange([])} className="justify-center text-muted-foreground">
-                    Clear {title.toLowerCase()}
+                  <CommandItem
+                    value={`clear ${name}`}
+                    onSelect={() => onChange([])}
+                    className="justify-center text-muted-foreground"
+                  >
+                    Clear {name}
                   </CommandItem>
                 </CommandGroup>
               </>

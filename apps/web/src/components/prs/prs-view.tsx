@@ -1,6 +1,17 @@
 'use client';
 
-import { ArrowLeft2, ArrowRight2, CloseCircle, Danger, SearchNormal1, TaskSquare } from 'iconsax-react';
+import {
+  ArrowLeft2,
+  ArrowRight2,
+  CloseCircle,
+  Danger,
+  Folder2,
+  Profile,
+  SearchNormal1,
+  Status,
+  TaskSquare,
+} from 'iconsax-react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { PR_STATE_LABELS, PR_STATES } from '@revo/shared';
 import { MetaItem } from '~/components/layout/page-header';
@@ -13,6 +24,7 @@ import { Skeleton } from '~/components/ui/skeleton';
 import { Toggle } from '~/components/ui/toggle';
 import { usePullRequestFilters, usePullRequests } from '~/hooks/prs';
 import { formatInt } from '~/lib/format';
+import { useUiStore } from '~/store/ui.store';
 import { FacetFilter } from './facet-filter';
 import { PrTable } from './pr-table';
 import { ScoreFilter } from './score-filter';
@@ -27,6 +39,15 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
   const filters = usePullRequestFilters();
   const [search, setSearch] = useState(state.q);
   const [urlQ, setUrlQ] = useState(state.q);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const setLastPrListSearch = useUiStore((s) => s.setLastPrListSearch);
+
+  // The PR page breadcrumb returns to this exact list (filters, sort, page).
+  useEffect(() => {
+    const qs = searchParams.toString();
+    setLastPrListSearch(qs ? `${pathname}?${qs}` : pathname);
+  }, [pathname, searchParams, setLastPrListSearch]);
 
   // The URL wins when it changes from outside (back/forward, reset); typing is debounced into it.
   if (urlQ !== state.q) {
@@ -74,6 +95,8 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
           <FacetFilter
             title="Repo"
+            icon={Folder2}
+            placeholder="Filter repos"
             options={(filters.data?.repos ?? []).map((r) => ({
               value: r.id,
               label: r.fullName.split('/')[1] ?? r.fullName,
@@ -83,13 +106,16 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
           />
           <FacetFilter
             title="Author"
-            searchable
+            icon={Profile}
+            placeholder="Filter authors"
             options={(filters.data?.authors ?? []).map((a) => ({ value: a, label: a }))}
             selected={state.author}
             onChange={(author) => void setState({ author: author.length ? author : null, page: null })}
           />
           <FacetFilter
             title="State"
+            icon={Status}
+            placeholder="Filter states"
             options={PR_STATES.map((s) => ({
               value: s,
               label: PR_STATE_LABELS[s],
@@ -111,7 +137,7 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
             onPressedChange={(on) => void setState({ blockers: on ? 'yes' : null, page: null })}
             className="h-9 gap-1.5 rounded-full border-dashed px-3 data-[state=on]:border-solid data-[state=on]:border-sev-blocker/40 data-[state=on]:bg-sev-blocker-soft data-[state=on]:text-sev-blocker-ink"
           >
-            <Danger className="size-4" />
+            <Danger className="icon-crisp size-4" />
             Has blockers
           </Toggle>
           {filterCount > 0 || state.q ? (
@@ -123,10 +149,14 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
         </div>
       </div>
 
+      <p className="sr-only" role="status" aria-live="polite">
+        {data ? `Showing ${formatInt(data.items.length)} of ${formatInt(data.total)} pull requests` : ''}
+      </p>
+
       {list.isPending ? (
-        <TableSkeleton />
+        <ListSkeleton />
       ) : list.isError ? (
-        <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
+        <ErrorState error={list.error} message={list.error.message} onRetry={() => void list.refetch()} />
       ) : data && data.items.length === 0 ? (
         filterCount > 0 || state.q ? (
           <EmptyState
@@ -192,7 +222,24 @@ export function PrsView({ installUrl }: { installUrl: string | null }) {
   );
 }
 
-function TableSkeleton() {
+/** The list's loading state, also the `/prs` page's Suspense fallback (spec F23). */
+export function PrsViewSkeleton() {
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <Skeleton className="h-10 w-full rounded-full lg:max-w-xs" />
+        <div className="flex flex-wrap gap-2">
+          {['w-20', 'w-24', 'w-20', 'w-20', 'w-32'].map((w, i) => (
+            <Skeleton key={i} className={`h-9 rounded-full ${w}`} />
+          ))}
+        </div>
+      </div>
+      <ListSkeleton />
+    </div>
+  );
+}
+
+function ListSkeleton() {
   return (
     <div
       className="space-y-px overflow-hidden rounded-3xl border border-border bg-card"

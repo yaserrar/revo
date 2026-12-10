@@ -188,7 +188,7 @@ test('a $0 budget stops reviews with a neutral "Monthly budget reached" check', 
 
   await page.goto(`/prs/${pullRequestId}`);
   await expect(page.getByRole('heading', { name: 'Skipped: monthly budget reached' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review again' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Review again' })).toHaveAttribute('aria-disabled', 'true');
 
   expect((await patch(20)).ok()).toBe(true);
 });

@@ -41,7 +41,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
 
   test('pull requests filter, search and paginate through the URL', async ({ page }) => {
     await page.goto('/prs');
-    await expect(page.getByText(/of 42/)).toBeVisible();
+    await expect(page.getByText(/of 42/).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page).toHaveURL(/page=2/);
@@ -62,7 +62,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
     await page.getByRole('searchbox', { name: 'Search pull requests' }).fill('promo');
     await expect(page).toHaveURL(/q=promo/);
     await expect(page.locator('tbody tr')).not.toHaveCount(0);
-    for (const row of await page.locator('tbody tr a').allTextContents())
+    for (const row of await page.locator('tbody tr a[href^="/prs/"]').allTextContents())
       expect(row.toLowerCase()).toContain('promo');
 
     await page.reload();
@@ -71,14 +71,14 @@ test.describe('signed in as maya-chen (every repo)', () => {
 
   test('a PR shows its score, breakdown, findings and takes feedback', async ({ page }) => {
     await page.goto('/prs?state=merged&blockers=yes');
-    await page.locator('tbody tr a').first().click();
+    await page.locator('tbody tr a[href^="/prs/"]').first().click();
     await expect(page).toHaveURL(/\/prs\/[^/?]+$/);
 
     await expect(page.getByRole('img', { name: /Score \d+ out of 100/ }).first()).toBeVisible();
     await expect(page.getByText('Every point lost has a reason')).toBeVisible();
     await expect(page.getByRole('heading', { name: /\d+ findings?/ })).toBeVisible();
-    await expect(page.getByText('Only open pull requests are reviewed.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Review again' })).toBeDisabled();
+    await expect(page.getByText('Merged PRs are not reviewed again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review again' })).toHaveCount(0);
 
     const card = page.locator('article').first();
     const useful = card.getByRole('button', { name: 'Useful' });
@@ -160,7 +160,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
       await noOverflow(page);
     }
     await page.goto('/prs');
-    await page.getByRole('button', { name: 'Score', exact: true }).click();
+    await page.getByRole('button', { name: 'Score filter' }).click();
     await expect(page.getByText('Score range')).toBeVisible();
     await noOverflow(page);
     await page.keyboard.press('Escape');
