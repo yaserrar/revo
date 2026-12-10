@@ -1,6 +1,11 @@
 import 'server-only';
 import { decimalToNumber, type PullRequest, type Repo, type Review } from '@revo/db';
-import type { PullRequestSummaryDto, Severity, SeverityCounts } from '@revo/shared';
+import {
+  isStaleInFlight,
+  type PullRequestSummaryDto,
+  type Severity,
+  type SeverityCounts,
+} from '@revo/shared';
 
 export type PullRequestRow = PullRequest & {
   repo: Pick<Repo, 'id' | 'fullName'>;
@@ -14,8 +19,8 @@ export function severityCounts(findings: readonly { severity: Severity }[]): Sev
   return counts;
 }
 
-/** `reviews[0]` must be the latest review with its confirmed findings. */
-export function presentPullRequestSummary(p: PullRequestRow): PullRequestSummaryDto {
+/** `reviews[0]` must be the latest review with its confirmed findings. `now` decides `stale`. */
+export function presentPullRequestSummary(p: PullRequestRow, now: Date = new Date()): PullRequestSummaryDto {
   const latest = p.reviews[0] ?? null;
   return {
     id: p.id,
@@ -40,6 +45,7 @@ export function presentPullRequestSummary(p: PullRequestRow): PullRequestSummary
           createdAt: latest.createdAt.toISOString(),
           costUsd: decimalToNumber(latest.costUsd),
           skipReason: latest.skipReason,
+          stale: isStaleInFlight(latest, now),
         }
       : null,
     severityCounts:

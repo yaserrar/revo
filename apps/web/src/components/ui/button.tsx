@@ -22,14 +22,15 @@ const buttonVariants = cva(
       },
       size: {
         default:
-          'h-9 gap-1.5 px-3.5 in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
-        xs: "h-6 gap-1 px-2.5 text-xs in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1 px-3 in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5',
+          'hit-area h-9 gap-1.5 px-3.5 in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
+        xs: "hit-area h-6 gap-1 px-2.5 text-xs in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: 'hit-area h-8 gap-1 px-3 in-data-[slot=button-group]:rounded-full has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5',
         lg: 'h-11 gap-2 px-5 text-[15px] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
-        icon: 'size-9',
-        'icon-xs': "size-6 in-data-[slot=button-group]:rounded-full [&_svg:not([class*='size-'])]:size-3",
-        'icon-sm': 'size-8 in-data-[slot=button-group]:rounded-full',
-        'icon-lg': 'size-10',
+        icon: 'hit-area icon-crisp size-9',
+        'icon-xs':
+          "hit-area icon-crisp size-6 in-data-[slot=button-group]:rounded-full [&_svg:not([class*='size-'])]:size-3",
+        'icon-sm': 'hit-area icon-crisp size-8 in-data-[slot=button-group]:rounded-full',
+        'icon-lg': 'hit-area icon-crisp size-10',
       },
     },
     defaultVariants: {

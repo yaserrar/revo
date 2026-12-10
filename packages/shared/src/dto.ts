@@ -134,6 +134,10 @@ export type ReviewDto = {
   /** What paid for this run: Revo's free tier, the account's own key, or the Claude subscription. Null on rows saved before the field (those count as Revo's) and on runs that have not started. */
   aiSource: AiSource | null;
   createdAt: string;
+  /** Last change of the row: a queued or running review that stops moving goes stale. */
+  updatedAt: string;
+  /** Queued or running and untouched for REVIEW_STALE_AFTER_MS (30 min): it may have lost its job. */
+  stale: boolean;
   finishedAt: string | null;
 };
 
@@ -151,7 +155,16 @@ export type PullRequestSummaryDto = {
   headRef: string;
   latestReview: Pick<
     ReviewDto,
-    'id' | 'status' | 'score' | 'label' | 'passed' | 'headSha' | 'createdAt' | 'costUsd' | 'skipReason'
+    | 'id'
+    | 'status'
+    | 'score'
+    | 'label'
+    | 'passed'
+    | 'headSha'
+    | 'createdAt'
+    | 'costUsd'
+    | 'skipReason'
+    | 'stale'
   > | null;
   /** Confirmed findings of the latest done review. */
   severityCounts: SeverityCounts;

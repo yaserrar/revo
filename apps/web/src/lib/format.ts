@@ -1,5 +1,8 @@
 /** Display formatting shared by every screen. Pure functions (tested in format.test.ts). */
 
+/** Money, percent and hour formats shared with the digest (spec D4); use these for new UI. */
+export { formatHours, formatMoney, formatPercentValue } from '@revo/shared';
+
 const usd2 = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -15,7 +18,7 @@ const usd4 = new Intl.NumberFormat('en-US', {
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat('en-US');
 
-/** $0.18 for normal amounts, $0.0042 for sub-cent amounts. */
+/** $0.18 for normal amounts, $0.0042 for sub-cent amounts. Legacy: new UI uses `formatMoney`. */
 export function formatUsd(value: number): string {
   if (value !== 0 && Math.abs(value) < 0.01) return usd4.format(value);
   return usd2.format(value);

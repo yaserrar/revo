@@ -1,20 +1,21 @@
-import { SCORE_LABEL_TEXT, scoreLabel } from '@revo/shared';
 import { cn } from '~/lib/utils';
-import { scoreDescription, scoreTone, TONE_CLASSES } from './tone';
+import { scoreVisual, TONE_CLASSES, type ScoreVerdictProps } from './tone';
 
 /**
  * Compact score for tables and lists: a small arc in the score's tone and the
- * number in the serif. `showLabel` adds "Needs a look" etc.
+ * number in the serif. `showLabel` adds "Needs a look" etc. Pass `passed`
+ * (and `checkPassed`) so a failed GitHub check shows red (spec D3).
  */
 export function ScoreBadge({
   score,
   showLabel = false,
   className,
+  ...verdict
 }: {
   score: number | null;
   showLabel?: boolean;
   className?: string;
-}) {
+} & ScoreVerdictProps) {
   if (score === null) {
     return (
       <span
@@ -36,12 +37,13 @@ export function ScoreBadge({
       </span>
     );
   }
-  const tone = TONE_CLASSES[scoreTone(score)];
+  const visual = scoreVisual(score, verdict);
+  const tone = TONE_CLASSES[visual.tone];
   const c = 2 * Math.PI * 9.5;
   return (
     <span
       className={cn('inline-flex items-center gap-2', className)}
-      aria-label={scoreDescription(score)}
+      aria-label={visual.description}
       role="img"
     >
       <svg viewBox="0 0 24 24" className="size-[22px] -rotate-90" aria-hidden="true">
@@ -60,7 +62,9 @@ export function ScoreBadge({
       </svg>
       <span className="display tabular text-[1.6rem] leading-none">{score}</span>
       {showLabel ? (
-        <span className={cn('eyebrow', tone.ink)}>{SCORE_LABEL_TEXT[scoreLabel(score)]}</span>
+        <span className={cn('text-xs font-medium', visual.failed ? 'text-bad-ink' : tone.ink)}>
+          {visual.label}
+        </span>
       ) : null}
     </span>
   );

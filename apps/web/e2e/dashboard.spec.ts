@@ -13,8 +13,11 @@ async function signIn(page: Page, login = 'maya-chen') {
   await expect(page).toHaveURL(/\/overview$/);
 }
 
+/** No sideways scroll. At most 0: the page keeps a scrollbar gutter (`scrollbar-gutter: stable`). */
 async function noOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
 }
 
 test.describe('signed in as maya-chen (every repo)', () => {

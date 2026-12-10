@@ -1,8 +1,9 @@
 import 'server-only';
 import { decimalToNumber, type Review } from '@revo/db';
-import type { ReviewDto } from '@revo/shared';
+import { isStaleInFlight, type ReviewDto } from '@revo/shared';
 
-export function presentReview(r: Review): ReviewDto {
+/** `now` decides `stale`; pass one instant when presenting several reviews. */
+export function presentReview(r: Review, now: Date = new Date()): ReviewDto {
   return {
     id: r.id,
     pullRequestId: r.pullRequestId,
@@ -27,6 +28,8 @@ export function presentReview(r: Review): ReviewDto {
     error: r.error,
     aiSource: r.aiSource,
     createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+    stale: isStaleInFlight(r, now),
     finishedAt: r.finishedAt?.toISOString() ?? null,
   };
 }

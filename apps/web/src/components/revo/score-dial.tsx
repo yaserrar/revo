@@ -1,56 +1,122 @@
 'use client';
 
 import { motion, useReducedMotion } from 'motion/react';
-import { SCORE_LABEL_TEXT, scoreLabel } from '@revo/shared';
+import { NO_SCORE_TEXT } from '@revo/shared';
+import { SM_UP, useMediaQuery } from '~/hooks/use-media-query';
 import { cn } from '~/lib/utils';
-import { scoreDescription, scoreTone, TONE_CLASSES } from './tone';
+import { scoreVisual, TONE_CLASSES, type ScoreVerdictProps } from './tone';
 
 const SIZES = {
-  sm: { px: 56, ticks: 0, numeral: 'text-[1.35rem]', label: false },
-  md: { px: 132, ticks: 48, numeral: 'text-5xl', label: true },
-  lg: { px: 208, ticks: 60, numeral: 'text-[5.5rem]', label: true },
-  xl: { px: 280, ticks: 72, numeral: 'text-[7.5rem]', label: true },
+  sm: { ticks: 0, numeral: 'text-[1.35rem]', label: false },
+  md: { ticks: 48, numeral: 'text-5xl', label: true },
+  lg: { ticks: 60, numeral: 'text-[5.5rem]', label: true },
+  xl: { ticks: 72, numeral: 'text-[7.5rem]', label: true },
 } as const;
 
 export type ScoreDialSize = keyof typeof SIZES;
+
+/** Tailwind needs literal class names: the box per size, and the same from `sm:` up. */
+const BOX: Record<ScoreDialSize, string> = {
+  sm: 'size-14',
+  md: 'size-[132px]',
+  lg: 'size-[208px]',
+  xl: 'size-[280px]',
+};
+const BOX_SM: Record<ScoreDialSize, string> = {
+  sm: 'sm:size-14',
+  md: 'sm:size-[132px]',
+  lg: 'sm:size-[208px]',
+  xl: 'sm:size-[280px]',
+};
+
+type Face = {
+  score: number | null;
+  fraction: number;
+  text: string;
+  toneText: string | undefined;
+  labelClass: string;
+  animate: boolean;
+  instant: boolean;
+};
 
 /**
  * Revo's signature: a watch-dial of hairline ticks filled up to the score in
  * its tone, with the number set large in the serif. `score: null` draws an
  * empty dial for reviews without a score (running, skipped, failed).
+ * Pass `passed` (+ `blockers`, `threshold`, `checkPassed`) so a failed check is
+ * red and the label names the reason (spec D3). `responsiveSize` switches the
+ * size at the `sm` breakpoint inside one dial: the box resizes in CSS (no
+ * layout shift), and one face is drawn for the size that matches (spec F16).
  */
 export function ScoreDial({
   score,
   size = 'md',
+  responsiveSize,
   label,
   animate = true,
   className,
+  ...verdict
 }: {
   score: number | null;
   size?: ScoreDialSize;
+  /** `base` below 640 px, `sm` from 640 px; replaces `size`. */
+  responsiveSize?: { base: ScoreDialSize; sm: ScoreDialSize };
   /** Overrides the label under the number (e.g. "Skipped"). */
   label?: string;
   animate?: boolean;
   className?: string;
-}) {
-  const cfg = SIZES[size];
+} & ScoreVerdictProps) {
   // The first render must not depend on reduced motion: the server cannot know it, and a
   // mismatched start style is never patched (the ticks stayed invisible). Reduced motion
   // only makes the animation instant.
   const instant = Boolean(useReducedMotion());
-  const run = animate;
-  const tone = score === null ? null : scoreTone(score);
-  const toneCls = tone ? TONE_CLASSES[tone] : null;
-  const text = label ?? (score === null ? 'No score' : SCORE_LABEL_TEXT[scoreLabel(score)]);
-  const fraction = score === null ? 0 : Math.max(0, Math.min(100, score)) / 100;
+  const smUp = useMediaQuery(SM_UP);
+  const { base, sm } = responsiveSize ?? { base: size, sm: size };
+  const visual = score === null ? null : scoreVisual(score, verdict);
+  const text = label ?? visual?.label ?? NO_SCORE_TEXT;
+  const face: Face = {
+    score,
+    fraction: score === null ? 0 : Math.max(0, Math.min(100, score)) / 100,
+    text,
+    toneText: visual ? TONE_CLASSES[visual.tone].text : undefined,
+    labelClass: !visual
+      ? 'text-muted-foreground'
+      : visual.failed
+        ? 'text-bad-ink'
+        : TONE_CLASSES[visual.tone].ink,
+    animate,
+    instant,
+  };
 
   return (
     <div
       role="img"
-      aria-label={score === null ? text : scoreDescription(score)}
-      className={cn('relative inline-grid shrink-0 place-items-center', className)}
-      style={{ width: cfg.px, height: cfg.px }}
+      aria-label={visual ? visual.description : text}
+      className={cn(
+        'relative inline-grid shrink-0 place-items-center',
+        BOX[base],
+        base !== sm && BOX_SM[sm],
+        className,
+      )}
     >
+      <DialFace size={smUp ? sm : base} {...face} />
+    </div>
+  );
+}
+
+function DialFace({
+  size,
+  score,
+  fraction,
+  text,
+  toneText,
+  labelClass,
+  animate,
+  instant,
+}: Face & { size: ScoreDialSize }) {
+  const cfg = SIZES[size];
+  return (
+    <div className="absolute inset-0 grid place-items-center">
       <svg viewBox="0 0 200 200" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
         {cfg.ticks === 0 ? (
           <>
@@ -72,8 +138,8 @@ export function ScoreDial({
                 stroke="currentColor"
                 strokeWidth="10"
                 strokeLinecap="round"
-                className={toneCls?.text}
-                initial={run ? { pathLength: 0 } : false}
+                className={toneText}
+                initial={animate ? { pathLength: 0 } : false}
                 animate={{ pathLength: fraction }}
                 transition={{ duration: instant ? 0 : 0.9, ease: [0.22, 1, 0.36, 1] }}
               />
@@ -83,8 +149,8 @@ export function ScoreDial({
           <Ticks
             count={cfg.ticks}
             fraction={fraction}
-            toneClass={toneCls?.text}
-            animate={run}
+            toneClass={toneText}
+            animate={animate}
             instant={instant}
             dashed={score === null}
           />
@@ -103,12 +169,17 @@ export function ScoreDial({
         {cfg.label ? (
           <span
             className={cn(
-              'eyebrow mt-2 text-[0.625rem]',
-              toneCls ? toneCls.ink : 'text-muted-foreground',
-              size === 'md' && 'mt-1.5 text-[0.5625rem]',
+              'mt-2 max-w-[9.5rem] text-center text-xs leading-tight font-medium text-balance',
+              size === 'md' && 'mt-1.5 max-w-[6.5rem]',
+              labelClass,
             )}
           >
-            {text}
+            {/* "Check failed · 1 blocker": the reason gets its own line instead of wrapping at the dot. */}
+            {text.split(' · ').map((part, i) => (
+              <span key={i} className="block">
+                {part}
+              </span>
+            ))}
           </span>
         ) : null}
       </div>
