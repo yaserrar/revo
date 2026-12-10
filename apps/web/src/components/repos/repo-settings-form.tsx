@@ -1,35 +1,45 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Lock } from 'iconsax-react';
+import { Add, Lock, Minus } from 'iconsax-react';
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { toast } from 'sonner';
 import {
   CATEGORIES,
   CATEGORY_DESCRIPTIONS,
   CATEGORY_LABELS,
-  SCORE_LABEL_TEXT,
-  scoreLabel,
+  DEFAULT_REPO_SETTINGS,
+  DEFAULT_THRESHOLD,
   RepoSettingsSchema,
   type RepoSettingsDto,
 } from '@revo/shared';
 import { BudgetBanner } from '~/components/dashboard/budget-banner';
 import { Meter } from '~/components/revo/stat-card';
-import { TONE_CLASSES, scoreTone } from '~/components/revo/tone';
 import { Button } from '~/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group';
 import { Slider } from '~/components/ui/slider';
 import { Switch } from '~/components/ui/switch';
 import { Textarea } from '~/components/ui/textarea';
 import { useUpdateRepoSettings } from '~/hooks/repos';
-import { formatUsd } from '~/lib/format';
+import { formatMoney } from '~/lib/format';
 import { cn } from '~/lib/utils';
-import { RepoSettingsFormSchema, type RepoSettingsFormValues } from '~/schemas/repo-settings';
+import {
+  changedFields,
+  RepoSettingsFormSchema,
+  restorableDraft,
+  settingsFormKey,
+  type RepoSettingsFormValues,
+  type SettingsDraft,
+} from '~/schemas/repo-settings';
+import { useUiStore } from '~/store/ui.store';
 import type { RepoSettingsPageDto } from '~/types/repo';
 import { GlobEditor } from './glob-editor';
+import { ScoreBands } from './score-bands';
+import { thresholdHelp, thresholdValueText } from './threshold';
+import { UnsavedChangesGuard } from './unsaved-changes-guard';
 
 const INSTRUCTIONS_MAX = RepoSettingsSchema.shape.instructions.maxLength ?? 2000;
 const MAX_FINDINGS = RepoSettingsSchema.shape.maxFindings.maxValue ?? 10;
@@ -104,42 +114,121 @@ function SwitchRow({
   );
 }
 
-/** Spec 11.6: every repo setting, validated with the shared schema, saved through PATCH. */
+/**
+ * Spec 11.6: every repo setting, validated with the shared schema, saved through PATCH.
+ * Unsaved edits survive leaving the form (spec F17): they are kept as a draft in the UI
+ * store for the session and restored on return; the guard asks before link navigation.
+ */
 export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
   const update = useUpdateRepoSettings(page.repo.id);
+  const draftKey = settingsFormKey(page.repo.id);
+  const setFormDraft = useUiStore((s) => s.setFormDraft);
+  const [draft] = useState(() =>
+    restorableDraft(useUiStore.getState().formDrafts[draftKey], toValues(page.settings)),
+  );
+  const [restored, setRestored] = useState(draft !== null);
+  const [wasDirty, setWasDirty] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const form = useForm<RepoSettingsFormValues>({
     resolver: zodResolver(RepoSettingsFormSchema) as Resolver<RepoSettingsFormValues>,
     defaultValues: toValues(page.settings),
     mode: 'onChange',
   });
-  const { control, register, handleSubmit, reset, setValue, formState } = form;
+  const { control, register, handleSubmit, reset, setValue, getValues, formState } = form;
   const { errors, isDirty } = formState;
+  /** The saved values the edits are made from (the form's defaults). */
+  const base = formState.defaultValues as RepoSettingsFormValues;
 
-  useEffect(() => reset(toValues(page.settings)), [page.settings, reset]);
+  // "Kept from earlier" names restored edits only: once the form is back to clean
+  // (edited back by hand, discarded or saved), later edits are new.
+  if (isDirty !== wasDirty) {
+    setWasDirty(isDirty);
+    if (!isDirty && restored) setRestored(false);
+  }
 
-  const onSubmit = handleSubmit((values) =>
+  // A clean form follows the saved values. While editing, newer saved values (a pause
+  // from /repos, another tab) replace every field but the edited ones.
+  const settingsSeen = useRef(page.settings);
+  useEffect(() => {
+    const saved = toValues(page.settings);
+    if (!isDirty) {
+      settingsSeen.current = page.settings;
+      reset(saved);
+      return;
+    }
+    if (settingsSeen.current === page.settings) return;
+    // The form's defaults are the values seen last, so the edits are what differs from them.
+    const edits = changedFields(getValues(), toValues(settingsSeen.current));
+    settingsSeen.current = page.settings;
+    reset(saved);
+    reset({ ...saved, ...edits }, { keepDefaultValues: true });
+  }, [page.settings, isDirty, reset, getValues]);
+
+  // The saved values stay the defaults, so the restored draft reads as unsaved.
+  useEffect(() => {
+    if (draft) reset(draft, { keepDefaultValues: true });
+  }, [draft, reset]);
+
+  const values = useWatch({ control });
+  useEffect(
+    () => setFormDraft(draftKey, isDirty ? ({ base, values } as SettingsDraft) : null),
+    [draftKey, isDirty, base, values, setFormDraft],
+  );
+
+  const discard = () => {
+    reset(toValues(page.settings));
+    setFormDraft(draftKey, null);
+    update.reset();
+  };
+
+  // Only the edited fields are sent, so a setting changed elsewhere meanwhile is not overwritten.
+  const onSubmit = handleSubmit((submitted) => {
+    const edits = changedFields(submitted, base);
     update.mutate(
-      { ...values, ignoreGlobs: values.ignoreGlobs.map((g) => g.trim()) },
+      edits.ignoreGlobs ? { ...edits, ignoreGlobs: edits.ignoreGlobs.map((g) => g.trim()) } : edits,
       {
         onSuccess: (saved) => {
           reset(toValues(saved));
+          setFormDraft(draftKey, null);
           toast.success('Settings saved', {
             description: `The next review on ${page.repo.fullName} uses them.`,
           });
         },
+        // The save bar holds the error too; at the top the toast never covers its buttons.
+        onError: (error) => toast.error(error.message, { position: 'top-center' }),
       },
-    ),
-  );
+    );
+  });
+
+  // ⌘S / Ctrl+S saves while there is something to save.
+  const canSave = isDirty && page.canEdit && !update.isPending;
+  useEffect(() => {
+    if (!canSave) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      formRef.current?.requestSubmit();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canSave]);
 
   const [threshold, instructions, globs, budget, enabled] = useWatch({
     control,
     name: ['threshold', 'instructions', 'ignoreGlobs', 'monthlyBudgetUsd', 'enabled'],
   });
-  const tone = TONE_CLASSES[scoreTone(Math.max(0, threshold - 1))];
   const freeTier = page.aiAccess.effective === 'free';
+  const saveError = update.isError ? update.error.message.replace(/\.$/, '') : null;
 
   return (
-    <form onSubmit={onSubmit} noValidate className="pb-28" aria-label={`Settings for ${page.repo.fullName}`}>
+    <form
+      ref={formRef}
+      onSubmit={onSubmit}
+      noValidate
+      className="pb-36"
+      aria-label={`Settings for ${page.repo.fullName}`}
+    >
+      <UnsavedChangesGuard formKey={draftKey} dirty={isDirty} onDiscard={discard} />
       {page.canEdit ? null : (
         <p
           role="note"
@@ -295,8 +384,8 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                           {checked ? 'Runs on Sonnet on the free tier' : 'Needs your own API key'}
                         </span>
                       ) : null}
-                      <span className="mt-4 border-t border-border pt-3 font-mono text-[0.6875rem] text-ink-soft">
-                        {formatUsd(m.inputPerMTok)} in · {formatUsd(m.outputPerMTok)} out
+                      <span className="tabular mt-4 border-t border-border pt-3 font-mono text-xs text-ink-soft">
+                        {formatMoney(m.inputPerMTok)} in · {formatMoney(m.outputPerMTok)} out
                       </span>
                     </label>
                   );
@@ -387,13 +476,13 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
         <Section
           index="04"
           title="Score"
-          description="The check turns red under the threshold, or with any blocker."
+          description="The GitHub check fails under the threshold, or with any blocker."
         >
           <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
               <div className="flex items-baseline justify-between gap-4">
                 <p id="threshold-label" className="text-[15px] font-medium">
-                  Threshold for red
+                  Fail the GitHub check below
                 </p>
                 <span className="display tabular text-5xl leading-none" aria-hidden="true">
                   {threshold}
@@ -404,31 +493,21 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                 name="threshold"
                 render={({ field }) => (
                   <Slider
-                    className="mt-6"
+                    className="mt-6 [&_[data-slot=slider-thumb]]:hit-area [&_[data-slot=slider-thumb]]:relative"
                     min={0}
                     max={100}
                     step={1}
                     value={[field.value]}
                     onValueChange={([v]) => field.onChange(v ?? 0)}
                     disabled={!page.canEdit}
-                    thumbLabel="Threshold for red"
-                    thumbValueText={(v) =>
-                      v === 0 ? '0, only blockers turn the check red' : `${v}, red from ${v - 1} down`
-                    }
+                    thumbLabel="Fail the GitHub check below"
+                    thumbValueText={thresholdValueText}
                   />
                 )}
               />
-              <p className="mt-4 font-mono text-xs text-muted-foreground">
-                {threshold === 0 ? (
-                  'Only blockers turn the check red'
-                ) : (
-                  <>
-                    Red from <span className={tone.ink}>{threshold - 1}</span> down (
-                    {SCORE_LABEL_TEXT[scoreLabel(threshold - 1)].toLowerCase()})
-                  </>
-                )}{' '}
-                · default 70
-              </p>
+              <ScoreBands threshold={threshold} className="mt-3" />
+              <p className="mt-4 text-sm text-pretty text-muted-foreground">{thresholdHelp(threshold)}</p>
+              <p className="mt-2 font-mono text-xs text-muted-foreground">Default {DEFAULT_THRESHOLD}</p>
             </div>
             <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
               <p id="max-findings-label" className="text-[15px] font-medium">
@@ -447,11 +526,11 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                       type="button"
                       variant="outline"
                       size="icon"
-                      aria-label="One fewer"
+                      aria-label="One fewer finding"
                       disabled={field.value <= 1}
                       onClick={() => field.onChange(field.value - 1)}
                     >
-                      −
+                      <Minus className="size-[18px]" />
                     </Button>
                     <output
                       className="display tabular w-12 text-center text-5xl leading-none"
@@ -463,17 +542,18 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                       type="button"
                       variant="outline"
                       size="icon"
-                      aria-label="One more"
+                      aria-label="One more finding"
                       disabled={field.value >= MAX_FINDINGS}
                       onClick={() => field.onChange(field.value + 1)}
                     >
-                      +
+                      <Add className="size-[18px]" />
                     </Button>
                   </div>
                 )}
               />
               <p className="mt-4 font-mono text-xs text-muted-foreground">
-                Few comments, all important · default 5
+                Few comments, all important ·{' '}
+                <span className="whitespace-nowrap">Default {DEFAULT_REPO_SETTINGS.maxFindings}</span>
               </p>
             </div>
           </div>
@@ -502,7 +582,7 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
         <Section
           index="06"
           title="Custom instructions"
-          description="House rules the model reads after its fixed prompt, e.g. “We use Zod for all input validation.”"
+          description="House rules the model reads after its fixed prompt, in plain sentences."
         >
           <div className="space-y-2">
             <label htmlFor="instructions" className="sr-only">
@@ -514,8 +594,8 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
               {...register('instructions')}
               aria-invalid={Boolean(errors.instructions)}
               aria-describedby="instructions-count"
-              placeholder="We use Zod for all input validation. Prices are integers in cents."
-              className="min-h-36 bg-card leading-relaxed"
+              placeholder="Example: We use Zod for all input validation."
+              className="min-h-36 bg-card leading-relaxed placeholder:text-muted-foreground placeholder:italic"
             />
             <div className="flex items-center justify-between gap-3">
               {errors.instructions ? (
@@ -581,10 +661,10 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                 <p className="flex items-baseline justify-between gap-3 font-mono text-xs">
                   <span className="text-muted-foreground">Spent this month</span>
                   <span className="tabular">
-                    {formatUsd(page.budget.spentUsd)}
+                    {formatMoney(page.budget.spentUsd)}
                     <span className="text-muted-foreground">
                       {' '}
-                      / {Number.isFinite(budget) ? formatUsd(budget) : '—'}
+                      / {Number.isFinite(budget) ? formatMoney(budget) : '—'}
                     </span>
                   </span>
                 </p>
@@ -596,7 +676,7 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
                 />
               </div>
             </div>
-            <p className="font-mono text-[0.6875rem] text-muted-foreground">
+            <p className="font-mono text-xs text-muted-foreground">
               Set $0 to stop reviews on this repo at once.
             </p>
           </div>
@@ -615,21 +695,41 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
             <div
               role="region"
               aria-label="Unsaved changes"
-              className="pointer-events-auto flex w-full max-w-xl items-center gap-2 rounded-full border border-border/70 bg-glass py-2 pr-2 pl-4 shadow-float backdrop-blur-xl sm:gap-3 sm:pl-5"
+              className={cn(
+                'pointer-events-auto w-full max-w-xl border border-border/70 bg-glass shadow-float backdrop-blur-xl',
+                saveError || restored
+                  ? 'space-y-2 rounded-3xl p-2 pl-4 sm:pl-5'
+                  : 'rounded-full py-2 pr-2 pl-4 sm:pl-5',
+              )}
             >
-              <span className="relative flex size-2" aria-hidden="true">
-                <span className="absolute inset-0 animate-ping rounded-full bg-accent-brand opacity-50" />
-                <span className="relative size-2 rounded-full bg-accent-brand" />
-              </span>
-              <span className="mr-auto truncate text-sm">
-                Unsaved<span className="hidden sm:inline"> changes</span>
-              </span>
-              <Button type="button" variant="ghost" size="sm" onClick={() => reset(toValues(page.settings))}>
-                Discard
-              </Button>
-              <Button type="submit" variant="accent" size="sm" disabled={update.isPending}>
-                {update.isPending ? 'Saving…' : 'Save changes'}
-              </Button>
+              {saveError ? (
+                <p role="alert" className="pt-1.5 pr-2 text-sm break-words text-bad-ink">
+                  Could not save: {saveError}. Your changes are still here.
+                </p>
+              ) : restored ? (
+                <p className="pt-1.5 pr-2 text-sm text-ink-soft">Unsaved changes kept from earlier</p>
+              ) : null}
+              <div className="flex items-center gap-2 sm:gap-3">
+                <span className="relative flex size-2" aria-hidden="true">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-accent-brand opacity-50" />
+                  <span className="relative size-2 rounded-full bg-accent-brand" />
+                </span>
+                <span className="mr-auto truncate text-sm">
+                  Unsaved<span className="hidden sm:inline"> changes</span>
+                </span>
+                <Button type="button" variant="ghost" size="sm" onClick={discard}>
+                  Discard
+                </Button>
+                <Button
+                  type="submit"
+                  variant="accent"
+                  size="sm"
+                  disabled={update.isPending}
+                  aria-keyshortcuts="Meta+S Control+S"
+                >
+                  {update.isPending ? 'Saving…' : 'Save changes'}
+                </Button>
+              </div>
             </div>
           </motion.div>
         ) : null}

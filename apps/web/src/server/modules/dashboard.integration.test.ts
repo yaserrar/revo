@@ -542,4 +542,14 @@ describe('reposService', () => {
     expect(page.budget.reached).toBe(true);
     expect(page.models.map((m) => m.id)).toContain('claude-haiku-5-5');
   });
+
+  it('counts the same PRs reviewed · 30 days as Trends for that repo (spec D2)', async () => {
+    const list = await reposService.list(both(), now);
+    for (const repoId of [ids.repoA, ids.repoB]) {
+      const row = list.items.find((r) => r.id === repoId)!;
+      const t = await trendsService.get(both(), { range: '30d', repo: repoId }, now);
+      expect(row.prsReviewed).toBe(t.totals.prsReviewed);
+      expect(row.avgScore).toBe(t.totals.avgScore === null ? null : Math.round(t.totals.avgScore));
+    }
+  });
 });
