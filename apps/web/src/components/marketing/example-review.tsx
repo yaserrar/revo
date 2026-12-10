@@ -17,7 +17,7 @@ export function ExampleReview({ className }: { className?: string }) {
         <div className="mt-8 flex justify-center">
           <ScoreDial score={72} size="lg" />
         </div>
-        <p className="mt-5 mb-7 text-center font-mono text-[0.6875rem] text-muted-foreground">
+        <p className="mt-5 mb-7 text-center font-mono text-xs text-muted-foreground">
           100 − 24 <span className="text-sev-major-ink">2 major</span> − 4{' '}
           <span className="text-ink-soft">1 minor</span> = <span className="text-foreground">72</span>
         </p>
@@ -34,7 +34,7 @@ export function ExampleReview({ className }: { className?: string }) {
             computing tax.
           </p>
         </div>
-        <p className="mt-6 border-t border-border pt-4 font-mono text-[0.6875rem] text-muted-foreground">
+        <p className="mt-6 border-t border-border pt-4 font-mono text-xs text-muted-foreground">
           Reviewed 9 files · Claude Sonnet 5.5 · 41 s · $0.18
         </p>
       </div>

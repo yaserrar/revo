@@ -1,12 +1,25 @@
 import { Wallet3 } from 'iconsax-react';
 import Link from 'next/link';
-import { formatUsd } from '~/lib/format';
+import { formatMoney } from '~/lib/format';
 import { cn } from '~/lib/utils';
 import type { BudgetDto } from '~/types/repo';
+import { budgetHref } from './reviews-blocked';
 
 function nextMonthLabel(now = new Date()): string {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(next);
+}
+
+/** A repo name in the banner text: it opens the repo page. */
+function RepoLink({ budget }: { budget: BudgetDto }) {
+  return (
+    <Link
+      href={`/repos/${budget.repoId}`}
+      className="rounded-sm font-mono text-[13px] text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      {budget.repoFullName}
+    </Link>
+  );
 }
 
 /**
@@ -37,17 +50,22 @@ export function BudgetBanner({
         <Wallet3 className="size-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="eyebrow text-bad-ink">Monthly budget reached</p>
+        <p className="text-sm font-medium text-bad-ink">Monthly budget reached</p>
         <p className="mt-1.5 text-sm leading-relaxed text-foreground">
           {one ? (
             <>
-              <span className="font-mono text-[13px]">{one.repoFullName}</span> spent{' '}
-              {formatUsd(one.spentUsd)} of {formatUsd(one.budgetUsd)}.
+              <RepoLink budget={one} /> spent {formatMoney(one.spentUsd)} of {formatMoney(one.budgetUsd)}.
             </>
           ) : (
             <>
               {budgets.length} repos are over budget:{' '}
-              <span className="font-mono text-[13px]">{budgets.map((b) => b.repoFullName).join(', ')}</span>.
+              {budgets.map((b, i) => (
+                <span key={b.repoId}>
+                  {i > 0 ? ', ' : null}
+                  <RepoLink budget={b} />
+                </span>
+              ))}
+              .
             </>
           )}{' '}
           Reviews are paused there until {nextMonthLabel()}, or until the budget is raised.
@@ -58,8 +76,8 @@ export function BudgetBanner({
           {budgets.slice(0, 2).map((b) => (
             <Link
               key={b.repoId}
-              href={`/repos/${b.repoId}/settings#budget`}
-              className="inline-flex h-8 items-center rounded-full border border-border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              href={budgetHref(b.repoId)}
+              className="hit-area inline-flex h-8 items-center rounded-full border border-border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               {one ? 'Raise the budget' : `${b.repoFullName.split('/')[1]} settings`}
             </Link>

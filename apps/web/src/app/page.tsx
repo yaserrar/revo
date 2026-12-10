@@ -107,7 +107,7 @@ export default async function LandingPage() {
   return (
     <>
       <LandingHeader signedIn={signedIn} />
-      <main>
+      <main id="content" tabIndex={-1} className="outline-none">
         {/* Hero */}
         <section className="page-frame grid items-center gap-14 pt-32 pb-20 sm:pt-40 lg:grid-cols-[1.05fr_1fr] lg:gap-20 lg:pb-28">
           <div className="max-w-xl">
@@ -152,12 +152,12 @@ export default async function LandingPage() {
               Free for {freeReviews} reviews a month per account on Claude Haiku and Sonnet. Bring your own
               Anthropic API key for unlimited reviews on every model.
             </p>
-            <p className="mt-3 font-mono text-[0.6875rem] text-muted-foreground">
+            <p className="mt-3 font-mono text-xs text-muted-foreground">
               <a
                 href={SOURCE_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="underline-offset-4 hover:text-foreground hover:underline"
+                className="hit-area rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 Source on GitHub
               </a>{' '}
@@ -219,7 +219,7 @@ export default async function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-7 border-t border-border pt-5 text-center font-mono text-[0.6875rem] leading-relaxed text-muted-foreground">
+              <p className="mt-7 border-t border-border pt-5 text-center font-mono text-xs leading-relaxed text-muted-foreground">
                 90 and up: good to merge · 70 to 89: needs a look · under 70: changes needed
               </p>
             </div>

@@ -33,7 +33,7 @@ export function DatePicker({
           variant="outline"
           aria-label={label}
           className={cn(
-            'w-full justify-start gap-2 font-normal sm:w-56',
+            'hit-area w-full justify-start gap-2 font-normal sm:w-56',
             !value && 'text-muted-foreground',
             className,
           )}

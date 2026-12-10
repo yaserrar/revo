@@ -30,7 +30,7 @@ export function InstallCta({ installUrl }: { installUrl: string | null }) {
                 Set GITHUB_APP_SLUG to show the install link.
               </p>
             )}
-            <span className="font-mono text-[0.6875rem] text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               Access to your repos is checked on GitHub every hour.
             </span>
           </div>

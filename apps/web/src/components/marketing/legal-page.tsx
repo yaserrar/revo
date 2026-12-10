@@ -42,15 +42,13 @@ export function LegalPage({
   return (
     <>
       <LandingHeader signedIn={signedIn} />
-      <main className="page-frame pt-32 pb-16 sm:pt-40 lg:pb-24">
+      <main id="content" tabIndex={-1} className="page-frame pt-32 pb-16 outline-none sm:pt-40 lg:pb-24">
         <article className="mx-auto max-w-4xl">
           <header className="max-w-2xl pb-10">
             <p className="eyebrow">{eyebrow}</p>
             <h1 className="display mt-5 text-5xl leading-[1] text-balance sm:text-6xl">{title}</h1>
             <p className="mt-6 text-[15px] leading-relaxed text-muted-foreground">{intro}</p>
-            <p className="mt-4 font-mono text-[0.6875rem] text-muted-foreground">
-              Last updated {LEGAL_UPDATED}
-            </p>
+            <p className="mt-4 font-mono text-xs text-muted-foreground">Last updated {LEGAL_UPDATED}</p>
           </header>
           {children}
         </article>
