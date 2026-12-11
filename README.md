@@ -25,6 +25,25 @@ then **Install on GitHub** and pick your repos. Nothing to run. To run your own 
   show the real precision rate.
 - **Visible cost.** Every comment and review shows tokens and dollars. Prompt caching, a 90-second
   debounce, size limits and a monthly budget per repo keep it bounded.
+- **It learns, and you can check it.** A **Wrong** vote becomes a visible rule
+  (`Do not report "…" in src/lib/**`) that hides the same false alarm next time, with Undo; custom
+  checks in plain English (`Never call console.log in src/`) are answered in the same review, with no
+  extra AI call.
+
+## A page per repo
+
+`/repos/<id>` has five tabs, all in the URL (`?tab=…&range=7d|30d|90d`):
+
+- **Summary:** what Revo raised and what got fixed (`22 raised · 10 fixed · 4 dismissed · 8 open`), tiles
+  with daily-snapshot sparklines, and a "Needs attention" list (stale PRs, vulnerable packages, the top
+  hotspot, noisy rules, failed checks).
+- **Review quality:** the fixed / dismissed / open lists, precision over time, the rules Revo learned and
+  the custom checks.
+- **Code health:** hotspots (files that change often and are hard to read), folders known by one person,
+  and vulnerable or outdated dependencies (npm and PyPI, looked up on OSV.dev), from a nightly scan of a
+  temporary clone that is deleted afterwards.
+- **Flow:** time to first human review and to merge, PR sizes, PRs per week, stale PRs.
+- **Settings:** the review settings and a weekly digest by email (SMTP) or Slack.
 
 ## Screenshots
 
@@ -66,13 +85,13 @@ flowchart LR
 | Package             | What it holds                                                                                                                                                                |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web`          | Dashboard (App Router), webhook route, Auth.js, route handlers → services → presenters                                                                                       |
-| `apps/worker`       | BullMQ consumer: skip rules, GitHub fetch, `reviewChanges`, publish, save; retries and failure handling                                                                      |
+| `apps/worker`       | BullMQ consumers: reviews (skip rules, GitHub fetch, `reviewChanges`, publish, save; retries) and insights (snapshots, repo scans, PR flow sync, weekly digests)             |
 | `packages/review`   | The engine without GitHub: file filters, size limits, context building, Claude passes, verification, dedupe, snippets, score, pricing; a deterministic fake engine for tests |
 | `packages/github`   | Octokit App client, REST helpers, comment and check rendering, inline placement, webhook verification, App manifest                                                          |
 | `packages/db`       | Prisma 7 schema, migrations, demo seed                                                                                                                                       |
 | `packages/shared`   | Constants, Zod schemas, DTOs, the queue contract, diff parser                                                                                                                |
-| `tools/mock-github` | A stand-in for github.com and api.github.com (OAuth, App API, signed webhooks, test hooks)                                                                                   |
-| `eval`              | 15 PRs on a demo repo with known answers, and the runner                                                                                                                     |
+| `tools/mock-github` | A stand-in for github.com and api.github.com (OAuth, App API, signed webhooks, test hooks), plus OSV, npm/PyPI and Slack stand-ins                                           |
+| `eval`              | 15 PRs on a demo repo with known answers, 2 rule and check cases, and the runner                                                                                             |
 
 ## Evaluation
 
@@ -154,6 +173,14 @@ curl localhost:4830/__mock/repos/northwind-labs/storefront/pulls/1000/activity
 The PR also appears at http://localhost:3830/prs with its score. The mock forgets its PRs when it
 restarts and numbers them from 1000 again.
 
+**Already ran Revo before?** After pulling, apply the new migrations to your own database with
+`pnpm db:deploy` (they only add tables and columns); until then the dashboard and the worker fail on it.
+
+Repo scans (Code health) need `git` on the worker's machine. Weekly digests are written as JSON files to
+`DIGEST_LOG_DIR` (default `$TMPDIR/revo-digests`) unless `SMTP_URL` is set; the seeded Slack digest posts to
+the mock. Neither runs on its own during a short local session: scans run at 03:00 UTC and digests at
+08:00 UTC on their weekday, or now with **Refresh now** (Code health) and **Send a test** (Settings).
+
 With `REVO_ENGINE=fake` (what setup:local writes) reviews are deterministic and free, but the fake
 engine only pattern-matches a dozen known bugs. Put an `ANTHROPIC_API_KEY` in `.env` and leave
 `REVO_ENGINE` empty to review with Claude.
@@ -205,7 +232,9 @@ sign-in, the dashboard pages, access limits, and the whole product flow: install
 a red check, one summary comment and inline comments → feedback moves precision → a new model and
 ignored files change the next review → a fix edits the same comment with "Previous review: … → 100"
 → a $0 budget gives a neutral "Monthly budget reached" → a failing Claude API gives a neutral
-"Revo couldn't review this PR" while the worker keeps running → uninstall deletes every row.
+"Revo couldn't review this PR" while the worker keeps running → uninstall deletes every row. A custom check
+added before the first PR shows in the summary comment and fails the check. The repo page specs cover the
+five tabs, rules and checks, code health, the digest preview and unsubscribing.
 
 ## Deploy
 

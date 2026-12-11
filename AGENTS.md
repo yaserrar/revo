@@ -83,6 +83,7 @@ pnpm dev               # web (3830) + worker
 pnpm check             # turbo: typecheck + lint + test, every package
 pnpm build             # turbo build (web + worker)
 pnpm db:migrate        # prisma migrate dev (revo_dev)
+pnpm db:deploy         # prisma migrate deploy (revo_dev): the user applies new migrations; agents never run it
 pnpm db:seed           # wipe + demo data (northwind-labs, 42 PRs over 30 days); scratch databases only (see Data safety)
 pnpm db:test:prepare   # prisma migrate deploy on revo_test (migrate reset is blocked for agents)
 pnpm db:generate       # regenerate the Prisma client
@@ -362,8 +363,10 @@ Spec 3, 6, 7.1, 7.8, 7.9, 10, 13, 14. Code: `packages/github`, `apps/web/src/app
 blockers=yes, sort=lastReviewed|score|number, dir, page`; first click on Score sorts lowest first), `/prs/[id]`
   (`?review=<id>` opens an older review; default latest; HTTP 404 from the server page for an unknown or hidden PR),
   `/repos`, `/repos/[id]` (repo page, `components/repo-page/`: breadcrumb `Repos / owner / name ▾` with the repo
-  switcher, status line, tabs in the URL `?tab=summary|settings` with `history: push` and manual activation, only the
-  active panel mounted; HTTP 404 for an unknown or hidden repo; title `owner/name`, the client adds the tab),
+  switcher, status line, tabs in the URL `?tab=summary|quality|health|flow|settings` (Summary · Review quality · Code
+  health · Flow · Settings; `REPO_TABS` in `components/repo-page/tabs.ts`) with `history: push` and manual activation,
+  only the active panel mounted, `?range=7d|30d|90d` (default `30d`, toggle only on Summary, Review quality and Flow,
+  own row below 640 px; wave 2 section below); HTTP 404 for an unknown or hidden repo; title `owner/name`, the client adds the tab),
   `/repos/[id]/settings` (redirects to `/repos/[id]?tab=settings`; the browser keeps `#budget`), `/trends`
   (`?range=7d|30d|90d&repo=<id>`). Links to a repo page: `repoPageHref(id, { tab?, range? })`
   (`components/repo-page/repo-href.ts`); Overview and Trends links carry their `range`, other links open the default
@@ -439,7 +442,7 @@ December`, never a 7-day label) vs the budgets of repos that are enabled or have
   `repos/{repos,repo-page}.integration.test.ts`, `status/status.integration.test.ts`; e2e on seeded `revo_rate`
   (each spec undoes its votes and settings; switches users with `POST /__mock/user`): `dashboard`, `nav` (repo page,
   tabs, switcher, palette), `overview-trends`, `prs`, `repos-settings`, `a11y` (banner, 404, skip link, 44 px hit
-  boxes at 390 with touch, one tab stop per chart).
+  boxes at 390 with touch, one tab stop per chart), and in wave 2 `repo-page`, `rules-checks`, `code-health-digest`.
 - **Schema changes:** none by agent C.
 
 ## Design system — "editorial precision"
@@ -698,6 +701,316 @@ breadcrumb` (replaces the eyebrow), `PageHeaderSkeleton`, `MetaItem` label 12 px
   spec selectors, cross-package fixes, the whole suite, the full screenshot matrix, this file and `README.md`.
 - Only the first and the last package edit this file; the others hand their log lines over in their reports.
 
+## Repo insights, wave 2 contracts (W2-0, 2026-12-10)
+
+Spec: `docs/specs/repo-insights.md` §4–§9. Everything below exists from W2-0 on; the parallel packages
+replace the placeholders and build on these names.
+
+### Data safety (wave 2)
+
+- **Until the user runs `pnpm db:deploy` (their usual `.env`, revo_dev), the dev app and worker on revo_dev
+  fail**: the regenerated Prisma client expects the wave 2 columns. Agents never apply it to revo_dev.
+- One migration: `packages/db/prisma/migrations/20261210231116_wave2_repo_insights` (written with
+  `prisma migrate diff --from-config-datasource` against revo_rate; additive only: new enums, tables,
+  nullable/defaulted columns, indexes, foreign keys). Applied to revo_rate (`migrate-scratch.mjs`) and
+  revo_test (`pnpm db:test:prepare`).
+
+### Data model (`@revo/db`)
+
+- Enums (= `@revo/shared` tuples, checked in `enum-parity.ts`): `RuleSource` (`vote | github_vote |
+github_resolved | manual`), `CheckMode` (`off | warning | error`), `CheckStatus` (`pass | fail |
+not_applicable`), `ScanKind` (`code | dependencies`), `ScanStatus` (`queued | running | done | failed`),
+  `DigestChannel` (`email | slack`), `DigestKind` (`weekly | test`), `DeliveryStatus` (`sent | failed`).
+- `PullRequest` + `additions`, `deletions`, `changedFiles`, `githubUpdatedAt` (GitHub `updated_at`: activity;
+  **never use the row's `updatedAt`**), `firstHumanReviewAt`, `humanReviewers String[]`, `reviewsSyncedAt`.
+  `Review` + `checksFailed`, `checksWarned` (error / warning-mode custom checks that failed). `Finding` +
+  `suppressedByRuleId` (SetNull).
+- New: `RepoRule` (learned or manual rule: matcher `category`/`pathGlob`/`titleKey`, `enabled`, `source`,
+  `sourceFindingId` (unique per repo), `sourcePullRequestId`, `sourceTitle`, `appliedCount`, `editedAt`/`editedBy`
+  set only by a person's PATCH), `RepoCheck` (`name`, `instructions`, `mode`, `position`), `ReviewCheckResult`
+  (unique `(reviewId, checkId)`, name and mode copied), `RepoSnapshot` (unique `(repoId, day @db.Date)`,
+  `data` = `RepoSnapshotDataSchema`), `RepoScan` (unique `(repoId, kind)`, `data` = `CodeScanDataSchema` |
+  `DependencyScanDataSchema`, keeps the last good `data` when a scan fails), `RepoDigest` (one per repo, Slack
+  webhook encrypted with the secret box + 4-char hint), `DigestDelivery`. All cascade from `Repo`
+  (`test/cascade.test.ts`).
+- `pruneRepoSnapshots(prisma, now?)` (`REPO_SNAPSHOT_RETENTION_DAYS = 400`) for the worker's prune timer.
+
+### Metrics core (`@revo/db/insights`)
+
+The only source of per-repo numbers: repo page services, snapshots, digest and seed all call it. Every function
+filters by one repo and takes a `ResolvedWindow` (rows in `[from, to]`) or `now`. `Db = Pick<PrismaClient,
+'$queryRaw' | 'pullRequest' | 'review' | 'finding' | 'repoScan' | 'repoRule' | 'repoSnapshot'>`.
+
+- `impact(db, repoId, w)` → `ImpactNumbers { found, fixed, dismissed, open, fixRate, mergedPrs, costMergedUsd,
+costPerMergedPrUsd }` (spec 4.1: one problem per PR and `findingKey`, fixed > dismissed > open; resolutions
+  and votes after `w.to` do not count). `impactFindings(db, repoId, w, kind, { cursor?, take })` →
+  `{ items: ImpactFindingRow[]; nextCursor }` (row of the review that first found it; fixed newest fix first).
+- `reviewNumbers(db, repoId, w)` → `{ avgScore (1 decimal), reviewRuns, prsReviewed, costUsd, costPerPrUsd }`
+  (same SQL as Trends); `precision(db, repoIds, w)` → `{ useful, wrong, rate }` (all feedback sources).
+- `flow(db, repoId, w, now)` → `FlowNumbers { firstReview { medianH, p90H, n, waiting }, merge { medianH, p90H,
+n }, sizes (PR_SIZE_BUCKETS with labels `XS ≤10` …), unknownSize, perBucket { date, opened, merged }[] }`;
+  `p90H` is null below `FLOW_MIN_P90` (5) PRs; `waiting` = open non-draft PRs opened in the window with no
+  human review. `bucketKeys(from, to, unit)`.
+- `stalePrs(db, repoId, now, take ≤ 50)` → `StalePrRow[]` (oldest activity first, `idleDays`, latest done
+  review); `stalePrCount(db, repoId, now)`. `reviewBalance(db, repoId, w)` (call with `resolveWindow('30d',
+now)`) → `{ login, given, received }[]` alphabetical, bots out.
+- `attention(db, repoId, w, now)` → `{ stale, vulnerable | null, topHotspot | null, noisyRules, failedChecks }`;
+  `ruleStats(db, repoId, now)` → `Map<ruleId, { suppressed, suppressed30d }>`; `checkCounts(db, repoId, w)` →
+  `{ failed, warned }`; `lastCodeScan` / `lastDependencyScan(db, repoId, asOf?)` (parsed, null when missing or
+  produced after `asOf`), `topHotspot(scan)`.
+- `computeRepoSnapshot(db, repoId, day)` → `RepoSnapshotData` (validated) with `byRange['7d'|'30d'|'90d']` =
+  the same calls over `resolveWindow(range, endOfUtcDay(day))`; `digestData(db, repoId, now, appUrl)` →
+  `DigestData` over the 7 complete UTC days ending yesterday. `endOfUtcDay` is re-exported.
+- Tests: `packages/db/test/insights.test.ts` (revo_test, own repos, cleaned up).
+
+### Shared contracts (`@revo/shared`)
+
+- **Constants:** the tuples above + `RULE_SOURCE_LABELS`, `CHECK_MODE_LABELS` (Off, Warning, Error),
+  `CHECK_STATUS_LABELS` (Passed, Failed, Not applicable); limits `MAX_REPO_CHECKS` 10, `MAX_PROMPT_RULES` 30,
+  `RULE_TEXT_MAX` 300, `CHECK_NAME_MAX` 50, `CHECK_INSTRUCTIONS_MAX` 2000, `CHECK_REASON_MAX` 400,
+  `DIGEST_MAX_RECIPIENTS` 10, `MIN_SNAPSHOT_POINTS` 14, `MIN_PRECISION_VOTES` 10, `STALE_PR_DAYS` 7,
+  `HOTSPOT_WINDOW_DAYS` 90, `DIGEST_HOUR_UTC` 8, `NOISY_RULE_SUPPRESSED_30D` 5.
+- **Windows:** `snapshotPointsNeeded(range)` (7 / 14 / 14), `endOfUtcDay(d)`, `utcDayKey(d)`, `isoWeek(d)`
+  (`2026-W50`). **Glossary:** `METRICS` gains `fixRate`, `costPerMergedPr`, `timeToFirstReview`,
+  `timeToMerge`, `stalePrs`.
+- **Schemas** (`schemas/insights.ts`): `RangeQuerySchema` (default `30d`), `ImpactFindingsQuerySchema` (+
+  `IMPACT_KINDS`), `HealthQuerySchema` (`depth` 1–3, default 2), `HotspotFileSchema` (+ `HOTSPOT_QUADRANTS`,
+  `_LABELS`, `_DESCRIPTIONS`: hotspot = "Changes often and hard to read"), `OwnershipFolderSchema`,
+  `ScanPersonSchema`, `CodeScanDataSchema` (≤ 200 files), `DependencyScanDataSchema` (+
+  `DependencyPackageSchema`, `VulnerabilitySchema`, `ADVISORY_SEVERITIES`/`_LABELS`, `OUTDATED_LEVELS`,
+  `dependencyCounts(data)`), `WindowValuesSchema`, `RepoSnapshotDataSchema`, `RepoRuleBodySchema` /
+  `RepoRulePatchSchema` (glob via `globError`, empty glob = null), `RepoCheckBodySchema` / `RepoCheckPatchSchema`
+  / `RepoCheckMoveSchema`, `DigestSettingsBodySchema` (lowercased unique recipients; `slackWebhookUrl`: new URL,
+  `null` = remove, absent = keep) + `digestSlackMissing(body, slackSaved)` for the saved-URL rule,
+  `slackWebhookAllowed(url, allowLocalhost)`, `DigestTestBodySchema`, `UnsubscribeBodySchema`, `WEEKDAY_LABELS`.
+- **Rules** (`rules.ts`): `ruleFromFinding({ title, category, file, note? })` → `{ text, category, pathGlob,
+titleKey }` (`Do not report "<title>" (<Category>) in <folder>/**.` + ` The team said: "<note>"`, cut to 300),
+  `normaliseTitle`, `rulePathGlob`, `titleSimilarity` (Jaccard), `ruleMatches(rule, finding)`
+  (`RULE_TITLE_SIMILARITY` 0.6), types `LearnedRule` (`{ id, text, category, pathGlob, titleKey }`, what reviews
+  receive) and `RuleMatcher`.
+- **Digest** (`digest.ts`, browser-safe): `DigestData`, `renderDigest(data, { unsubscribeUrl? })` → `{ subject,
+text, html, slack }` (inline styles, escaped, no code; Slack links the settings instead of unsubscribing),
+  `digestHeadline`, `digestPeriod`, `impactEquation`, `digestUnsubscribeMessage(repoId, email)`,
+  `digestUnsubscribeUrl(appUrl, repoId, email, token)`, `decodeUnsubscribeEmail(e)`, `maskEmail`.
+- **Signer** (`@revo/shared/secret-box`, Node only): `createSigner({ authSecret })` →
+  `{ sign(message), verify(message, signature) }` (HMAC-SHA256, base64url, constant time; key derived from
+  AUTH_SECRET only, `SignerKeyMissingError` without it). Unsubscribe token = `sign(digestUnsubscribeMessage(repoId, email))`.
+- **Job contract** (`jobs.ts`): `INSIGHTS_QUEUE = 'insights'`, `InsightsJobPayloadSchema` (kinds `daily-tick`,
+  `digest-tick`, `snapshot {repoId, repoGithubId, day}`, `scan {…, installationGithubId, repoFullName, trigger}`,
+  `flow-sync`, `digest {…, week, test?}`), `InsightsRepoJobPayload`, `insightsJobIdPrefix(repo)`,
+  `insightsJobId(p, nonce?, now?)` (`insights-<repo>-snapshot-<YYYYMMDD>[-manual-<nonce>]`, `-scan-<YYYYMMDD>…`,
+  `-flow-<YYYYMMDD>`, `-digest-<week>`, `-digesttest-<nonce>`; no `:`), `INSIGHTS_SCHEDULERS` (`insights-daily`,
+  `insights-digest`), `INSIGHTS_SCHEDULE` (`0 3 * * *`, `0 * * * *`, UTC), `INSIGHTS_JOB_OPTIONS`.
+- **DTOs** (`dto.ts`): `RepoRuleDto`, `RepoCheckDto`, `ReviewCheckResultDto`; `ReviewDto` + `checkPassed`
+  (`passed && checksFailed === 0`, null when not done), `checksFailed`, `checksWarned`;
+  `PullRequestSummaryDto.latestReview` picks `checkPassed`; `FindingDto.suppressedByRule: { id, text } | null`.
+  Presenters: `reviewCheckPassed(review)` (`review.presenter.ts`); `presentFinding` reads
+  `suppressedByRule` when the query includes `suppressedByRule: { select: { id: true, text: true } }`.
+
+### GitHub (`@revo/github`)
+
+`GithubApp.installationToken(installationId, { repositoryIds?, permissions? })` → `{ token, expiresAt }` (always
+fresh); `getRepository(octokit, ref)` → `RepositoryInfo { id, fullName, size (KB), defaultBranch, private }`
+(`repos.ts`); `listPullRequestReviews(octokit, ref, n)` → `PullRequestReview { id, user | null, state,
+submittedAt }[]` (paginated); `PullRequestInfo.updatedAt`. Tests: `test/repos.test.ts` (local stub server).
+
+### Worker
+
+- Env (`src/env.ts`): `INSIGHTS_CONCURRENCY` (1–4, default 1), `SCAN_MAX_REPO_MB` (300), `SCAN_TIMEOUT_MS`
+  (120000), `SCAN_FIXTURE_DIR`, `OSV_API_URL`, `NPM_REGISTRY_URL`, `PYPI_URL`, `DIGEST_TRANSPORT` (`smtp|log`,
+  default smtp when `SMTP_URL` is set, else log; smtp without `SMTP_URL` is refused), `SMTP_URL`, `DIGEST_FROM`
+  (`Revo <digest@localhost>`), `DIGEST_LOG_DIR` (`$TMPDIR/revo-digests`). Helpers: `serviceUrl(env, override,
+fallback)` (overrides outside production, or test mode + localhost with one path segment), `scanEnv(env)` →
+  `ScanEnv`, `scanFixtureDir(env)`, `digestTransportConfig(env)`. Dependencies `nodemailer`, `yaml` (+ dev
+  `@types/nodemailer`).
+- Placeholders, all replaced in wave 2 (`grep -rn "Placeholder replaced by W2" apps packages tools` is empty; the
+  exported names and types below stayed): `src/scan/checkout.ts`
+  (`CheckoutResult`, `RepoCheckout`, `ScanEnv`, `GitCheckoutDeps`, `createGitCheckout(deps)` → a checkout that
+  throws `checkout not built`; W2-C), `src/scan/run.ts` (`ScanJobPayload`, `ScanDeps { prisma, github, checkout,
+http, env, log, now? }`, `runScanJob(payload, deps)` throws `scan not built`; W2-C),
+  `src/review/reviewers.ts` (`syncPullRequestReviews(prisma, octokit, ref, pr: { id, number, author }, opts?:
+{ refreshPr? })` no-op; W2-DE).
+
+### Web
+
+- `~/server/queue/insights-queue`: `insightsQueue()`, `enqueueInsights(payload, nonce?)` → `{ jobId }` (repo
+  jobs only; ticks throw), `purgeInsightsJobs(repoGithubIds)` (called by `forgetRepos` on uninstall and repo
+  removal, best effort).
+- Query keys: `qk.repoInsights.{all(id), summary(id, range), impact(id, range), findings(id, range, kind),
+flow(id, range), snapshots(id, range), health(id, depth)}` (all under `['repoInsights', id]`), `qk.rules(id)`,
+  `qk.checks(id)`, `qk.digest(id)`, `qk.digestPreview(id)` (under `['digest', id]`).
+- Rate limits: `RATE_LIMITS.repoRefresh` and `digestTest` (3 / hour, **per user and repo**: the handler calls
+  `assertRateLimit('<name>:<userId>:<repoId>', max, windowMs)` itself), `digestUnsubscribe` (20 / min, the
+  `route()` option, per IP on the public route). `proxy.ts`: `/digest/unsubscribe` is public.
+- Component placeholders, replaced in wave 2 with the same names and props: `components/rules/rules-panel.tsx` `RulesPanel({ repoId,
+canEdit })` and `components/checks/checks-panel.tsx` `ChecksPanel({ repoId, canEdit })` (W2-F),
+  `components/code-health/code-health-tab.tsx` `CodeHealthTab({ repoId, canEdit })` and
+  `components/digest/digest-settings.tsx` `DigestSettings({ repoId })` (W2-G).
+
+### Mock GitHub
+
+`src/server.ts` registers `slackRoutes()`, `osvRoutes()`, `registryRoutes()` (`src/routes/{slack,osv,registry}.ts`,
+zero-argument signatures; built by W2-B and W2-C, see the wave 2 section below).
+
+### Seed (revo_rate)
+
+After the PR loop, on its own PRNG `mulberry32(20261210)` (`prisma/seed/insights.ts`, `random.ts`; rows are read
+in a fixed order, so two runs give the same data): PR sizes for all 42 PRs, first human reviews (~80%), GitHub
+activity, fixed/dismissed findings across pushes, 5 storefront + 1 api rules (two vote rules, the oldest hides 6
+findings in 30 days (noisy), the newest edited; a `github_resolved` disabled suggestion by jonas-weber; the
+manual parseInt rule hiding 3 rejected rows; a disabled manual rule), custom checks and 40 results in the last 14
+days (storefront: 1 error fail on a passing review, 3 warnings; api: 1 error fail), code + dependency scans for
+storefront (46 deps, lodash/jsonwebtoken vulnerable, 9 outdated) and api (31 deps, clean, 3 outdated, one
+error), snapshots (21 days for storefront and api, 5 for mobile), digests (storefront email with a sent delivery
+last Monday; api Slack to the mock when a secret key is set). It prints the equation and stale PRs per repo
+(2026-12-10: storefront `22 raised · 10 fixed · 4 dismissed · 8 open`, stale #234; api `9 · 6 · 0 · 3`; mobile
+`12 · 5 · 2 · 5`, stale #170). `e2e/dashboard.spec.ts` still passes on it.
+
+## Repo insights, wave 2 features (W2-A … W2-Z, 2026-12-11)
+
+Spec: `docs/specs/repo-insights.md` §4 (features 1–9). Built on the W2-0 contracts above; the wave 2 migration is
+the only schema change.
+
+### Data safety (still)
+
+- **The user applies the wave 2 migration to revo_dev with `pnpm db:deploy`** (their usual `.env`). Until then the
+  dev app and worker fail on revo_dev. Agents never run it, nor `db:migrate`, `db:seed` or a bare `prisma migrate`.
+- Tests: revo_test (`TEST_DATABASE_URL`) + Redis db 7 with a random BullMQ prefix. E2E, browser checks and
+  screenshots: revo_rate, prefix `revo-e2e`. `REVO_ENGINE=fake`, `DIGEST_TRANSPORT=log` and the Slack mock only:
+  no real Claude call, email or Slack message.
+- **revo_rate was re-seeded on 2026-12-11.** Seeded insights (snapshots, stale PRs, scans "3 hours ago", last
+  Monday's digest) are relative to the seed day: re-seed after a UTC date change before browser checks
+  (`DATABASE_URL=$R pnpm db:seed`; the printed equation and stale PRs stay the same).
+
+### Repo page (W2-A)
+
+- Tabs (`REPO_TABS`): `summary` (impact hero, 4 tiles with live value + D1 delta + `byRange` sparkline, Needs
+  attention, latest reviews, `Compare with other repos on Trends`), `quality` (impact detail, Caught and fixed,
+  precision over time, `RulesPanel`, `ChecksPanel`), `health` (`CodeHealthTab`), `flow`, `settings`
+  (`RepoSettingsTab` + `DigestSettings` + section 09 links). `?range=7d|30d|90d` (`useRepoRange()`, default `30d`,
+  `WINDOWED_TABS` = summary, quality, flow) survives tab changes; Code health and Settings are not windowed.
+- API (all `route()`, repo access checked, 404 otherwise; `RangeQuerySchema`): `GET /api/repos/[id]/summary`,
+  `…/impact`, `…/findings?range&kind=fixed|dismissed|open&cursor` → `{ items, nextCursor }`, `…/flow`,
+  `…/snapshots` (`server/modules/repo-insights/repo-insights.service.ts`, DTOs `types/repo-insights.ts`, hooks
+  `hooks/repo-insights.ts` on `qk.repoInsights.*`). Every number comes from `@revo/db/insights`.
+- Sparklines: one point per snapshot day of the range, the range's number of days ending yesterday (today after a
+  `Refresh now`); fewer than `snapshotPointsNeeded(range)` points → `Collecting data, 5 of 14 days` (the delta
+  still shows, it is live). Count charts pass `integer` to `BarSeriesChart` (whole-number ticks).
+- Anchors: `#impact`, `#fixed`, `#dismissed`, `#open`, `#stale`, `#rules`, `#rule-<id>`, `#checks`, `#hotspots`,
+  `#dependencies`, `#digest`. `useScrollToHash(key)` (`components/repo-page/use-scroll-to-hash.ts`) waits for any
+  section id and keeps it in view while the page above it loads, until the page is still for 0.8 s, the reader
+  scrolls, clicks or types, or 10 s pass.
+- ⌘K: repo items get the wave 2 actions (tabs of the repo) while searching.
+
+### Rules and checks (W2-DE engine/worker/GitHub, W2-F web)
+
+- **Rules contract:** reviews receive enabled rules newest first, at most `MAX_PROMPT_RULES` (30), as
+  `ReviewInput.rules: LearnedRule[]`; `renderLearnedRules` adds the `<learned_rules>` system block after the repo
+  instructions (omitted when empty, so request shapes without rules are unchanged); pass 2 may set
+  `suppressedByRule` (kept only for a known id); `applyLearnedRules` (post-filter after `applyVerifications`, every
+  engine, also on carried prior findings) rejects a confirmed finding that `ruleMatches` with
+  `learnedRuleReason(text)` and `suppressedByRuleId`. `saveDone` increments `appliedCount` of every rule sent and
+  deletes unedited disabled `github_resolved` suggestions of findings that became `fixed`.
+- **Rule creation:** a dashboard Wrong vote by write+ (`canRequestReview`) creates a `vote` rule in the same
+  transaction (`PUT /api/findings/[id]/feedback` returns `rule` and `ruleSkippedReason: 'permission' | null`);
+  changing or clearing the vote deletes it only while `editedAt IS NULL`. GitHub 👎 by a Revo user with write+ →
+  enabled `github_vote` rule. A thread resolved by a write+ user who is not the PR author nor a bot → **disabled**
+  `github_resolved` suggestion; a thread the App resolved is ignored (left for `saveDone`); resolved by the author →
+  dismissed, no rule. `editedAt`/`editedBy` are set only by `PATCH /api/repos/[id]/rules/[ruleId]`.
+- **Checks contract:** `ReviewInput.checks: CustomCheck[]` (mode ≠ off, by `position`), evaluated in pass 1 with no
+  extra call; `parseFindReport` drops unknown/duplicate ids, cuts reasons at 400, fills a missing id as
+  `not_applicable` (`CHECK_NOT_EVALUATED`). Checks never change score, label or `passed`. `saveDone` writes
+  `ReviewCheckResult` rows and `Review.checksFailed/checksWarned`; the Revo check fails when `!passed ||
+checksFailed > 0` (title suffix ` · 1 check failed`); warning-mode fails never fail it. The summary comment has
+  a `### Custom checks` table. Fake engine: backticked literal or `/regex/` + polarity words (forbidden on an added
+  line → fail at file:line; required and absent → fail; no literal → not applicable).
+- Web API: `GET|POST /api/repos/[id]/rules`, `PATCH|DELETE …/rules/[ruleId]`, `GET|POST /api/repos/[id]/checks`
+  (max 10 → 422), `PATCH …/checks/[checkId]` (a patch or `{ direction: 'up'|'down' }`), `DELETE`. Editing needs
+  maintain+ (403). `ReviewDetailDto.hiddenByRules`; PR page `N findings hidden by rules`, `Hidden by rule: <text>`
+  linking `?tab=quality#rule-<id>`, the custom checks row under the header. `components/pr-detail/markdown.tsx`
+  exports `InlineMarkdown({ text })` (inline code, bold, italics as React elements), used for check instructions.
+- Every score surface passes `checkPassed` to `verdictOf` (PR list, PR header, history, latest reviews, palette,
+  repo summary, stale rows).
+
+### Code health and digest web (W2-G)
+
+- `GET /api/repos/[id]/health?depth=1|2|3` → scans (code + dependencies, each with its own state: not scanned,
+  queued/running with the previous data dimmed, failed with the stored error), hotspots with Revo findings per file
+  (last 90 days, ≤ 3 PRs), ownership folders at the depth, `reviewBalance` (fixed 30 days). `POST
+/api/repos/[id]/refresh` (maintain+) → 202 `{ queued: { kind: 'snapshot' | 'scan', jobId }[] }`, rate limit per user
+  and repo (429 `details.retryAfterSec`); the button polls the health endpoint every 5 s and stops after 30 s
+  without a started scan.
+- Digest: `GET|PUT /api/repos/[id]/digest` (the Slack URL never leaves the server: `slackWebhookHint` only),
+  `DELETE …/digest/slack-webhook`, `GET …/digest/preview` → `{ subject, html, text }`, `POST …/digest/test {email?}`
+  → 202 (rate limit per user and repo), public `POST /api/digest/unsubscribe { r, e, t }` and page
+  `/digest/unsubscribe` (no mutation on GET). "Last test" reads the newest `DigestDelivery` with kind `test`.
+- Privacy page: the clone-and-delete scan, package names and versions sent to OSV.dev, npm and PyPI, and what the
+  digest sends.
+
+### Worker (W2-B insights runtime, W2-C scan)
+
+- `src/index.ts` runs two BullMQ workers on one connection: `reviews` and `insights`
+  (`createInsightsWorker(deps, { concurrency: INSIGHTS_CONCURRENCY })`, `runInsightsJob(payload, deps, now)`), and
+  on start upserts the schedulers `insights-daily` (`0 3 * * *` UTC → `daily-tick`: a `snapshot` of yesterday per
+  repo of every non-suspended installation, a `scan` when the last one is older than 20 h, a `flow-sync`) and
+  `insights-digest` (`0 * * * *` → `digest-tick`: due digests, job id per ISO week). `healthy()` checks both
+  workers; shutdown closes both workers and the queue before `prisma.$disconnect()`; `worker ready` after both.
+  The 6 h prune timer also runs `pruneRepoSnapshots`.
+- Errors: network/rate-limit/5xx/database-connection failures are retried (`isRetryable`, `RetryableError` in
+  `src/insights/errors.ts`), everything else is a BullMQ `UnrecoverableError`. The insights processor treats every
+  error `runScanJob` throws as retryable (wrapped in `RetryableError` with the original as `cause`).
+- `runScanJob` (`src/scan/run.ts`) marks both `RepoScan` rows running, size gate through `getRepository`
+  (`SCAN_MAX_REPO_MB`), clones with `createGitCheckout` (token only in `GIT_CONFIG_*` env, never argv/URL/logs;
+  hooks, fsmonitor, file protocol and LFS off; `SCAN_FIXTURE_DIR` copies a local repo instead), drops the
+  `.git/shallow` boundary commits, writes `data`/`status`/`error` per kind and always removes the temp dir.
+  **It throws only `RetryableError` (from `insights/errors.ts`, with the original error as `cause`), after marking
+  the rows `failed`; refusals and analysis errors never throw.** Dependencies: npm manifests + package-lock /
+  pnpm-lock / yarn (v1, berry) and `requirements.txt` pins, OSV querybatch + vulns, npm/PyPI latest.
+- Digest (`src/digest/`): `runDigestJob` renders `digestData` with `renderDigest`, sends by email
+  (`DIGEST_TRANSPORT=smtp` with `SMTP_URL`, or `log`: `<DIGEST_LOG_DIR>/<isoWeek>-<repo>-<channel>-<timestamp>.json`,
+  `-2`, `-3`… when the name is taken) or Slack (`postSlackDigest`, 10 s), and writes one `DigestDelivery` per
+  attempt. `RepoDigest.lastSentAt`/`lastError` track **weekly** sends only; test sends are read from
+  `DigestDelivery` kind `test`. Emailing the list needs `AUTH_SECRET` (same as web) for the unsubscribe links;
+  the Slack URL is decrypted with `TOKEN_ENCRYPTION_KEY` or `AUTH_SECRET` (same as web).
+- `syncPullRequestReviews(prisma, octokit, ref, pr, { refreshPr? })` (`src/review/reviewers.ts`): human reviews
+  (not the author, not bots, not PENDING) → `firstHumanReviewAt`, `humanReviewers`, `reviewsSyncedAt`; with
+  `refreshPr` it also writes sizes, `draft` and `githubUpdatedAt` from the live PR (never `state`). Called best
+  effort after `syncPullRequest` in every review job and by the nightly `flow-sync`.
+- `apps/worker/Dockerfile` installs `git` in the runtime stage (written, not run: no Docker here).
+
+### Mock GitHub (wave 2 routes)
+
+- `GET /repos/:o/:r` (`size: 2048` KB, `default_branch: main`; 404 for unknown repos), `GET …/pulls/:n/reviews`
+  (human reviews + Revo's own COMMENT reviews), debug `POST /__mock/repos/:o/:r/pulls/:n/reviews {login, state}`
+  (no webhook); GraphQL threads return `resolvedBy { login databaseId }`, the `…/resolve` hook takes an optional
+  `login` (default `maya-chen`).
+- Slack (`routes/slack.ts`): `POST /slack/hooks/:hook*` stores `{ path, body, receivedAt }`, `GET /__mock/slack`
+  lists them, `POST /__mock/slack {status}` fails the next post.
+- OSV (`routes/osv.ts`): `POST /osv/v1/querybatch`, `GET /osv/v1/vulns/:id` (`lodash@4.17.20` →
+  `GHSA-35jh-r3h4-6jhm` HIGH fixed 4.17.21; `jsonwebtoken@8.5.1` CRITICAL). Registry (`routes/registry.ts`):
+  `GET /npm/:name/latest`, `GET /pypi/pypi/:name/json` (unknown → 404), `POST /__mock/registry {latest: {name:
+version}}`. Worker against the mock: `OSV_API_URL=http://localhost:4830/osv`, `NPM_REGISTRY_URL=…/npm`,
+  `PYPI_URL=…/pypi`.
+
+### Testing (wave 2)
+
+- Worker tests (`apps/worker/test/{insights,digest,scan/*,reviewers,checks,tracking,review-job}.test.ts`): Redis db 7
+  with a random prefix, revo_test, in-process mock; schedulers removed and queues obliterated on teardown. The
+  daily and digest ticks read every repo in revo_test, so a worker test drops other suites' jobs from its throwaway
+  queue before a worker consumes it. Git fixture: `apps/worker/test/support/git-fixture.ts` (`buildGitFixture(dir)`,
+  also a CLI: `pnpm --filter @revo/worker exec tsx test/support/git-fixture.ts <dir>`).
+- Web integration tests: `repo-insights.integration.test.ts` (incl. Trends equality and last-sparkline-point
+  cases), `rules.api.test.ts`, `digest.api.test.ts`, `code-health.api.test.ts`.
+- E2E: `repo-page`, `rules-checks`, `code-health-digest` (refresh removes the job ids its 202 returned in
+  `afterAll`). The pipeline spec adds an error-mode custom check through the API and finds it in the mock's
+  summary comment and the check title. `e2e/support/services.ts` `startWorker()` always runs the worker with
+  `DIGEST_TRANSPORT=log`, `SCAN_FIXTURE_DIR` (fixture built once per run), and OSV/npm/PyPI at the mock;
+  `clearInsightsQueue()` (pipeline `afterAll`) removes both schedulers and every insights job under `revo-e2e` and
+  expects `{ schedulers: 0, jobs: 0 }`.
+- Eval: `eval/cases-rules/` (2 cases: a rule suppresses `Date parsed in the server timezone`; a forbidden
+  `console.log` check fails), reported as `rules/checks 2/2 cases as expected`; `eval/test/metrics.test.ts`
+  counts unchanged.
+
 ## Shared changes log
 
 Append one line per change to shared files: `date · agent · file · what · why`.
@@ -770,3 +1083,21 @@ Append one line per change to shared files: `date · agent · file · what · wh
 - 2026-12-10 · W1-Z · `apps/web/playwright.config.ts` (GitHub sign-in, API and App forced to the mock: `GITHUB_OAUTH_BASE_URL`/`GITHUB_API_URL` at 4830, `GITHUB_APP_ID=1` and a throwaway RSA key, whatever the root `.env` says), `e2e/{dashboard,pipeline,design-kit}.spec.ts` (selectors for the new labels, PR-row links, `Score filter`, `aria-disabled` Review again, overflow measured against `clientWidth` with the scrollbar gutter), `dashboard.integration.test.ts` (`/repos` = Trends 30 days), `README.md` (`REVO_SEED_ALLOW` for a newcomer's fresh database, preparing `revo_rate` for e2e) · wave 1 integration.
 - 2026-12-10 · W1-Z review fixes · `components/revo/charts/{score-bars,ticks,bar-series-chart}.tsx|ts` (`ScoreBars` thins x labels and values on narrow bars with `labelStep`/`isLabelled`, takes `span` for its summary; `BarSeriesChart` x axis `preserveStartEnd` + 20 px right margin), `components/revo/score-dial.tsx` (one face in the DOM, size from `useMediaQuery`), `hooks/use-media-query.ts` (new, `useMediaQuery`, `SM_UP`; `trends/use-narrow.ts` uses it), `components/layout/command-menu.tsx` (`KeepTopSelected`: the highlight follows the top item until the user moves it), `apps/web/playwright.config.ts` (scratch-database allowlist from `seed-guard.ts`), `scripts/screens.mjs` (refuses port 3830), `vitest.config.ts` (`REVO_ALLOW_CLAUDE_SUBSCRIPTION` off in tests) · two wave 1 reviews.
 - 2026-12-10 · W1-Z review fixes · `types/pull-request.ts` (`thresholdSince`), `schemas/repo-settings.ts` (`changedFields`, `SettingsDraftSchema`, drafts are `{ base, values }`), Overview latest-review links without `?review=`, blocked-days note `No reviews on Dec 9–10. Reviews are blocked now: …` · two wave 1 reviews.
+- 2026-12-10 · W2-0 · `packages/db` (schema + migration `20261210231116_wave2_repo_insights`: 8 enums, PR flow columns, `Review.checksFailed/Warned`, `Finding.suppressedByRuleId`, `RepoRule`, `RepoCheck`, `ReviewCheckResult`, `RepoSnapshot`, `RepoScan`, `RepoDigest`, `DigestDelivery`; `src/insights/**` exported as `@revo/db/insights`; `pruneRepoSnapshots`; enum parity; `test/{insights,cascade}.test.ts`; seed `insights.ts`, `random.ts`, templates) · repo insights data model, one metrics core, demo data (§5, §6.3, §7).
+- 2026-12-10 · W2-0 · `packages/shared` (`constants.ts` tuples and limits, `windows.ts` `snapshotPointsNeeded`/`endOfUtcDay`/`utcDayKey`/`isoWeek`, `metric-labels.ts` wave 2 rows, `schemas/insights.ts`, `rules.ts`, `digest.ts`, `jobs.ts` insights contract, `secret-box.ts` `createSigner`, `dto.ts` rule/check DTOs + `ReviewDto.checkPassed/checksFailed/checksWarned` + `FindingDto.suppressedByRule`, tests) · shared contracts of wave 2 (§5.4, §6.4, §6.6).
+- 2026-12-10 · W2-0 · `packages/github` (`installationToken`, `repos.ts` `getRepository`, `listPullRequestReviews`, `PullRequestInfo.updatedAt`, `test/repos.test.ts`) · scans and PR flow (§4.2, §4.3).
+- 2026-12-10 · W2-0 · `apps/worker` (`env.ts` insights knobs and helpers + tests, deps `nodemailer`/`yaml`, placeholders `scan/{run,checkout}.ts`, `review/reviewers.ts`), `.env.example`, `docker-compose.yml`, `deploy/ec2/{docker-compose.yml,.env.example}` · worker environment (§6.7).
+- 2026-12-10 · W2-0 · `apps/web` (`server/queue/insights-queue.ts`, `installations.service.ts` purge, `lib/query-keys.ts`, `server/http/rate-limit.ts`, `proxy.ts` `/digest/unsubscribe`, presenters' new DTO fields, placeholders `components/{rules,checks,code-health,digest}/*`), `tools/mock-github` (`server.ts` + placeholder routes `slack`, `osv`, `registry`) · producer, keys, limits and placeholders for the parallel packages (§6.5, §6.6, §9).
+- 2026-12-11 · W2-A · `app/(app)/repos/[id]/**`, `app/api/repos/[id]/{summary,impact,findings,flow,snapshots}/**`, `server/modules/repo-insights/**`, `types/repo-insights.ts`, `services/api/repo-insights.ts`, `hooks/repo-insights.ts`, `components/repo-page/**` (five tabs, `useRepoRange`, `WINDOWED_TABS`, impact hero and lists, tiles with snapshot sparklines, Needs attention, Flow tab, precision over time, `useScrollToHash`) · repo page features 1, 2, 5 and the frame for 3, 4, 6–9 (§4.0–4.2, 4.5, 4.6).
+- 2026-12-11 · W2-A · `components/command/**` (repo items list Review quality, Code health and Flow while searching; `checkPassed` on palette PR items) · N4 wave 2 actions, D3.
+- 2026-12-11 · W2-B · `apps/worker/src/{index,insights-worker,heartbeat}.ts`, `src/insights/**` (`runDailyTick`, `runSnapshotJob`, `runFlowSync`, `upsertInsightsSchedulers`/`removeInsightsSchedulers`, `RetryableError`/`isRetryable`), `src/digest/**` (`runDigestTick`, `runDigestJob`, `createDigestTransport` smtp|log, `postSlackDigest`), `apps/worker/Dockerfile` (`git` in the runtime stage, not run), `tools/mock-github/src/routes/slack.ts` (+ test) · insights queue, schedulers, snapshots, flow sync and digest sending (§4.2, 4.5, 4.9). The processor treats every error `runScanJob` throws as retryable; `RepoDigest.lastSentAt`/`lastError` track weekly sends only.
+- 2026-12-11 · W2-C · `apps/worker/src/scan/**` (`createGitCheckout` with the size gate, env-only token and `SCAN_FIXTURE_DIR`; `parseHistory` dropping `.git/shallow` commits, `complexityOf`, `rankHotspots`, `buildOwnership`, dependency manifests, lockfiles, OSV and registries; `runScanJob` throws only `RetryableError` (from `insights/errors.ts`, with the original error as `cause`), after marking the rows `failed`; refusals and analysis errors never throw), `apps/worker/test/{scan/**,support/git-fixture.ts}`, `tools/mock-github/src/routes/{osv,registry}.ts` (+ test) · hotspots, ownership and dependency health (§4.3, 4.4, 4.8).
+- 2026-12-11 · W2-DE · `packages/review` (`ReviewInput.rules`/`checks`, `renderLearnedRules`, `renderCustomChecks`, `repoSystemBlocks`, pass 2 `suppressedByRule`, `applyLearnedRules`, `learnedRuleReason`, `matchingRule`, `parseFindReport` + `CHECK_NOT_EVALUATED`, fake engine checks `fakeCheckResult`, `contextBudgetTokens(instructions, extraSystem)`, `reconcileWithPrior` applies rules) · learned rules and custom checks in every engine, no extra call (§4.6, 4.7).
+- 2026-12-11 · W2-DE · `packages/github` (`resultCheck` `checks` → ` · 1 check failed`, `failedErrorChecks`, summary `### Custom checks` section + `SummaryCheck`, rejected note `, N by rules learned from this repo`, `listReviewThreads` `resolvedBy`, webhook payload sizes + `updated_at`) · GitHub rendering of checks and rules (§4.6, 4.7, 4.2).
+- 2026-12-11 · W2-DE · `apps/worker/src/review/**` (`learnedRules`, `customChecks` in the engine settings, `saveDone` check results + `checksFailed/Warned` + `appliedCount` + suggestion cleanup, `syncPullRequestReviews` with `refreshPr`, GitHub 👎 → `github_vote` rule, resolved threads → disabled `github_resolved` suggestion only for writers who are not the author, App-resolved threads ignored; both PR writers store sizes and `githubUpdatedAt`) · review pipeline side of features 2, 6 and 7.
+- 2026-12-11 · W2-DE · `apps/web/src/server/modules/github/{pull-requests.service.ts,webhook.test.ts}`, `tools/mock-github/src/{app-state.ts,routes/app.ts,routes/app-debug.ts}` (`GET /repos/:o/:r`, `GET …/pulls/:n/reviews`, `POST /__mock/repos/:o/:r/pulls/:n/reviews`, GraphQL `resolvedBy`, `…/resolve {login}`), `eval/**` (`eval/cases-rules/` 2 cases, `EvalCaseSchema` `rules`/`checks`/`expectedChecks`/`expectedSuppressed`) · PR flow data, scan size gate, offline tests of rules and checks.
+- 2026-12-11 · W2-F · `app/api/repos/[id]/{rules,checks}/**`, `app/api/{findings,reviews,prs}/**`, `server/modules/{rules,checks,findings,reviews,pull-requests,overview}/**`, `server/presenters/{rule,check}.presenter.ts`, `types/{review,pull-request,rules-checks,overview}.ts`, `services/api/{rules,checks}.ts`, `hooks/{rules,checks}.ts`, `components/{rules,checks,pr-detail,prs,overview}/**` (`RulesPanel`, `ChecksPanel`, Wrong vote → rule note with Edit/Undo, `hiddenByRules`, custom checks row, `checkPassed` on every score surface; `components/pr-detail/markdown.tsx` exports `InlineMarkdown({ text })` (inline code, bold, italics as React elements), used for check instructions) · features 6 and 7 in the dashboard (§4.6, 4.7, F7 follow-up).
+- 2026-12-11 · W2-G · `app/api/repos/[id]/{health,refresh,digest}/**`, `app/api/digest/**`, `app/digest/**`, `app/privacy/**`, `server/modules/{code-health,digest}/**`, `types/{code-health,digest}.ts`, `services/api/{code-health,digest}.ts`, `hooks/{code-health,digest}.ts`, `components/{code-health,digest}/**`, `components/repos/{settings-section,scroll-to-hash}.ts(x)` + section 08/09 in `repo-settings-view.tsx` · Code health tab, digest settings, preview, test, unsubscribe, privacy (§4.3, 4.4, 4.8, 4.9).
+- 2026-12-11 · W2-Z · `components/revo/charts/{ticks.ts,bar-series-chart.tsx}` (`niceTicks(min, max, maxTicks, { integer })` keeps whole-number steps; `BarSeriesChart integer`), passed by the Flow count charts and Trends findings per category · no `0.5 PRs` ticks.
+- 2026-12-11 · W2-Z · `components/trends/top-files.tsx` (file paths link to `/repos/<id>?tab=health#hotspots`) · spec 4.3: "hot" now means Hotspots.
+- 2026-12-11 · W2-Z · `apps/web/e2e/support/services.ts` (`startWorker` forces `DIGEST_TRANSPORT=log`, `SCAN_FIXTURE_DIR` from the worker's git fixture CLI, OSV/npm/PyPI at the mock; `clearInsightsQueue()`), `e2e/pipeline.spec.ts` (error-mode custom check in the summary comment, check title and PR page; no insights schedulers or jobs left under `revo-e2e`), `e2e/{nav,dashboard,overview-trends}.spec.ts` (tab order with Review quality, `Hidden by rule`, hotspot links) · wave 2 integration.
