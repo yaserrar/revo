@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./enums": "./src/enums.ts",
+    "./insights": "./src/insights/index.ts",
     "./fixtures": "./prisma/seed/fixtures.ts"
   },
   "scripts": {

@@ -7,7 +7,14 @@
  * TOKEN_ENCRYPTION_KEY, or from AUTH_SECRET when it is not set, so web and
  * worker must be given the same values to read each other's secrets.
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 
 export type SecretKeyMaterial = {
   /** TOKEN_ENCRYPTION_KEY. Wins over the AUTH_SECRET derivation. */
@@ -66,4 +73,42 @@ export function createSecretBox(material: SecretKeyMaterial): SecretBox {
 /** Last 4 characters of an API key, for display ("sk-ant-…abcd"). Never more. */
 export function secretHint(secret: string): string {
   return secret.trim().slice(-4);
+}
+
+export type Signer = {
+  /** HMAC-SHA256 of `message`, base64url. */
+  sign(message: string): string;
+  /** Constant-time check of a signature from `sign` (false for anything malformed). */
+  verify(message: string, signature: string): boolean;
+};
+
+/** AUTH_SECRET is missing where a {@link Signer} is needed. */
+export class SignerKeyMissingError extends Error {
+  constructor() {
+    super('Set AUTH_SECRET to sign links');
+    this.name = 'SignerKeyMissingError';
+  }
+}
+
+/**
+ * Signs short messages such as digest unsubscribe links
+ * (`digest-unsubscribe:<repoId>:<email>`, see `digestUnsubscribeMessage`).
+ * The key is derived from AUTH_SECRET only (one source on both sides: the web
+ * always has it) and differs from the encryption key; web and worker must be
+ * given the same AUTH_SECRET. Throws SignerKeyMissingError when it is not set.
+ */
+export function createSigner(material: { authSecret?: string | undefined }): Signer {
+  const source = material.authSecret;
+  if (!source) throw new SignerKeyMissingError();
+  const key = createHash('sha256').update(`revo-signer:${source}`).digest();
+  const mac = (message: string) => createHmac('sha256', key).update(message, 'utf8').digest();
+  return {
+    sign: (message) => mac(message).toString('base64url'),
+    verify(message, signature) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(signature)) return false;
+      const given = Buffer.from(signature, 'base64url');
+      const expected = mac(message);
+      return given.length === expected.length && timingSafeEqual(given, expected);
+    },
+  };
 }

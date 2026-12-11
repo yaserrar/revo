@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { githubApiUrl, githubConfig, loadEnv } from '../src/env';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  digestTransportConfig,
+  githubApiUrl,
+  githubConfig,
+  loadEnv,
+  scanEnv,
+  scanFixtureDir,
+  serviceUrl,
+} from '../src/env';
 
 const base = {
   DATABASE_URL: 'postgresql://localhost/revo',
@@ -107,5 +117,85 @@ describe('GitHub settings', () => {
       appId: 1,
       privateKey: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----',
     });
+  });
+});
+
+describe('repo insights settings', () => {
+  it('defaults: one insights job at a time, 300 MB, 2 minutes, public services, log transport', () => {
+    const env = loadEnv(base);
+    expect(env).toMatchObject({
+      INSIGHTS_CONCURRENCY: 1,
+      SCAN_MAX_REPO_MB: 300,
+      SCAN_TIMEOUT_MS: 120_000,
+      DIGEST_TRANSPORT: 'log',
+      DIGEST_FROM: 'Revo <digest@localhost>',
+      DIGEST_LOG_DIR: join(tmpdir(), 'revo-digests'),
+    });
+    expect(scanEnv(env)).toEqual({
+      maxRepoMb: 300,
+      timeoutMs: 120_000,
+      osvApiUrl: 'https://api.osv.dev',
+      npmRegistryUrl: 'https://registry.npmjs.org',
+      pypiUrl: 'https://pypi.org',
+    });
+    expect(digestTransportConfig(env)).toEqual({
+      kind: 'log',
+      dir: join(tmpdir(), 'revo-digests'),
+      from: 'Revo <digest@localhost>',
+    });
+  });
+
+  it('reads the knobs, blanks as defaults, and bounds the concurrency', () => {
+    expect(
+      loadEnv({
+        ...base,
+        INSIGHTS_CONCURRENCY: '3',
+        SCAN_MAX_REPO_MB: '',
+        SCAN_TIMEOUT_MS: '60000',
+        DIGEST_LOG_DIR: '/tmp/d',
+      }),
+    ).toMatchObject({
+      INSIGHTS_CONCURRENCY: 3,
+      SCAN_MAX_REPO_MB: 300,
+      SCAN_TIMEOUT_MS: 60_000,
+      DIGEST_LOG_DIR: '/tmp/d',
+    });
+    expect(() => loadEnv({ ...base, INSIGHTS_CONCURRENCY: '5' })).toThrow(/INSIGHTS_CONCURRENCY/);
+    expect(() => loadEnv({ ...base, INSIGHTS_CONCURRENCY: '0' })).toThrow(/INSIGHTS_CONCURRENCY/);
+  });
+
+  it('sends by SMTP when SMTP_URL is set, and refuses smtp without it', () => {
+    const smtp = loadEnv({ ...base, SMTP_URL: 'smtp://localhost:2525', DIGEST_FROM: 'Revo <d@x.test>' });
+    expect(digestTransportConfig(smtp)).toEqual({
+      kind: 'smtp',
+      smtpUrl: 'smtp://localhost:2525',
+      from: 'Revo <d@x.test>',
+    });
+    expect(
+      loadEnv({ ...base, SMTP_URL: 'smtp://localhost:2525', DIGEST_TRANSPORT: 'log' }).DIGEST_TRANSPORT,
+    ).toBe('log');
+    expect(() => loadEnv({ ...base, DIGEST_TRANSPORT: 'smtp' })).toThrow(/SMTP_URL/);
+  });
+
+  it('honours service and fixture overrides like the GitHub one', () => {
+    const dev = loadEnv({
+      ...base,
+      OSV_API_URL: 'http://localhost:4830/osv/',
+      SCAN_FIXTURE_DIR: '/tmp/fixture',
+    });
+    expect(scanEnv(dev).osvApiUrl).toBe('http://localhost:4830/osv');
+    expect(scanFixtureDir(dev)).toBe('/tmp/fixture');
+    const prod = { NODE_ENV: 'production' as const, REVO_TEST_MODE: false };
+    expect(serviceUrl(prod, 'http://localhost:4830/osv', 'https://api.osv.dev')).toBe('https://api.osv.dev');
+    expect(
+      serviceUrl({ ...prod, REVO_TEST_MODE: true }, 'http://localhost:4830/osv', 'https://api.osv.dev'),
+    ).toBe('http://localhost:4830/osv');
+    expect(serviceUrl({ ...prod, REVO_TEST_MODE: true }, 'http://evil.test/osv', 'https://api.osv.dev')).toBe(
+      'https://api.osv.dev',
+    );
+    expect(scanFixtureDir({ ...prod, SCAN_FIXTURE_DIR: '/tmp/fixture' })).toBeUndefined();
+    expect(scanFixtureDir({ ...prod, REVO_TEST_MODE: true, SCAN_FIXTURE_DIR: '/tmp/fixture' })).toBe(
+      '/tmp/fixture',
+    );
   });
 });

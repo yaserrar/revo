@@ -3,6 +3,7 @@
  * repo page, snapshots, digest) is computed over a `resolveWindow` result and
  * compared with its previous window. Browser-safe, UTC only.
  */
+import { MIN_SNAPSHOT_POINTS } from './constants';
 
 export const INSIGHT_RANGES = ['7d', '30d', '90d'] as const;
 export type InsightRange = (typeof INSIGHT_RANGES)[number];
@@ -48,4 +49,33 @@ export function resolveWindow(range: InsightRange, now: Date = new Date()): Reso
     previousTo: new Date(to.getTime() - span),
     bucket: range === '7d' ? 'day' : 'week',
   };
+}
+
+/**
+ * Daily snapshot points a sparkline needs before it is drawn (spec 4.5):
+ * 7 at 7d, 14 at 30d and 90d. Fewer: "Collecting data, have of need days".
+ */
+export function snapshotPointsNeeded(range: InsightRange): number {
+  return Math.min(MIN_SNAPSHOT_POINTS, RANGE_DAYS[range]);
+}
+
+/** 23:59:59.999 UTC of the day of `d`: the end of a snapshot's (or a digest's) window. */
+export function endOfUtcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
+/** `YYYY-MM-DD` of the UTC day of `d`. */
+export function utcDayKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** ISO 8601 week of the UTC day of `d`: `2026-W50` (weeks start on Monday; week 1 holds the first Thursday). */
+export function isoWeek(d: Date): string {
+  const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const weekday = day.getUTCDay() || 7;
+  // The Thursday of this week decides the year.
+  day.setUTCDate(day.getUTCDate() + 4 - weekday);
+  const yearStart = Date.UTC(day.getUTCFullYear(), 0, 1);
+  const week = Math.ceil(((day.getTime() - yearStart) / DAY_MS + 1) / 7);
+  return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }

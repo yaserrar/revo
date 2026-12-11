@@ -524,3 +524,260 @@ export const USEFUL_NOTES = [
   null,
   null,
 ];
+
+// ── Repo insights (docs/specs/repo-insights.md §7) ──────────────────────────
+
+/** A commit author who is not on GitHub's side of the demo (no login: shown by name). */
+export const SCAN_CONTRACTOR = { name: 'Sam Ortiz', email: 'sam@contractor.example' } as const;
+
+type Level = 'high' | 'mid' | 'low';
+/** A source file of a scanned repo: how often it changes and how hard it reads. */
+export type ScanFileTemplate = { path: string; churn: Level; complexity: Level };
+
+const f = (path: string, churn: Level, complexity: Level): ScanFileTemplate => ({ path, churn, complexity });
+
+/** Files of the code scans (every file used by FINDINGS and REJECTED is here). Mobile is never scanned. */
+export const SCAN_FILES: Record<'storefront' | 'api', ScanFileTemplate[]> = {
+  storefront: [
+    f('src/lib/pricing.ts', 'high', 'high'),
+    f('src/lib/cart.ts', 'high', 'high'),
+    f('src/app/api/checkout/route.ts', 'high', 'high'),
+    f('src/lib/promo.ts', 'mid', 'high'),
+    f('src/lib/shipping.ts', 'high', 'mid'),
+    f('src/lib/tax.ts', 'mid', 'mid'),
+    f('src/lib/format.ts', 'low', 'low'),
+    f('src/lib/db.ts', 'low', 'low'),
+    f('src/lib/auth.ts', 'low', 'mid'),
+    f('src/server/orders.ts', 'mid', 'mid'),
+    f('src/server/inventory.ts', 'low', 'mid'),
+    f('src/server/payments.ts', 'low', 'high'),
+    f('src/server/email.ts', 'low', 'low'),
+    f('src/app/page.tsx', 'high', 'low'),
+    f('src/app/layout.tsx', 'low', 'low'),
+    f('src/app/cart/page.tsx', 'high', 'mid'),
+    f('src/app/checkout/page.tsx', 'mid', 'mid'),
+    f('src/app/products/page.tsx', 'mid', 'low'),
+    f('src/app/products/[slug]/page.tsx', 'mid', 'low'),
+    f('src/app/account/page.tsx', 'low', 'low'),
+    f('src/app/account/orders/page.tsx', 'mid', 'low'),
+    f('src/app/api/cart/route.ts', 'mid', 'mid'),
+    f('src/app/api/products/route.ts', 'low', 'mid'),
+    f('src/app/api/webhooks/stripe/route.ts', 'low', 'high'),
+    f('src/components/cart-drawer.tsx', 'high', 'mid'),
+    f('src/components/product-card.tsx', 'mid', 'low'),
+    f('src/components/price.tsx', 'mid', 'low'),
+    f('src/components/header.tsx', 'mid', 'low'),
+    f('src/components/footer.tsx', 'low', 'low'),
+    f('src/components/checkout-form.tsx', 'mid', 'high'),
+    f('src/components/promo-input.tsx', 'low', 'mid'),
+    f('src/hooks/use-cart.ts', 'mid', 'mid'),
+    f('src/hooks/use-session.ts', 'low', 'low'),
+    f('prisma/schema.prisma', 'mid', 'low'),
+    f('scripts/seed-products.ts', 'low', 'mid'),
+    f('scripts/import-catalog.ts', 'low', 'high'),
+    f('e2e/checkout.spec.ts', 'mid', 'mid'),
+    f('middleware.ts', 'low', 'mid'),
+    f('next.config.ts', 'low', 'low'),
+  ],
+  api: [
+    f('src/routes/users.ts', 'high', 'mid'),
+    f('src/routes/reports.ts', 'mid', 'high'),
+    f('src/routes/orders.ts', 'high', 'high'),
+    f('src/routes/products.ts', 'mid', 'mid'),
+    f('src/routes/auth.ts', 'low', 'high'),
+    f('src/routes/health.ts', 'low', 'low'),
+    f('src/services/invoices.ts', 'high', 'high'),
+    f('src/services/billing.ts', 'mid', 'high'),
+    f('src/services/inventory.ts', 'mid', 'mid'),
+    f('src/services/email.ts', 'low', 'low'),
+    f('src/services/search.ts', 'low', 'high'),
+    f('src/jobs/sync-inventory.ts', 'mid', 'high'),
+    f('src/jobs/nightly-report.ts', 'low', 'mid'),
+    f('src/jobs/cleanup.ts', 'low', 'low'),
+    f('src/middleware/auth.ts', 'mid', 'mid'),
+    f('src/middleware/rate-limit.ts', 'low', 'mid'),
+    f('src/middleware/errors.ts', 'low', 'low'),
+    f('src/lib/db.ts', 'low', 'low'),
+    f('src/lib/logger.ts', 'low', 'low'),
+    f('src/lib/config.ts', 'low', 'low'),
+    f('src/lib/money.ts', 'mid', 'mid'),
+    f('src/lib/dates.ts', 'mid', 'low'),
+    f('src/schemas/user.ts', 'mid', 'low'),
+    f('src/schemas/order.ts', 'mid', 'low'),
+    f('src/schemas/product.ts', 'low', 'low'),
+    f('src/server.ts', 'low', 'mid'),
+    f('src/app.ts', 'mid', 'low'),
+    f('prisma/schema.prisma', 'high', 'low'),
+    f('prisma/migrations/20261102_phone_e164/migration.sql', 'low', 'low'),
+    f('prisma/seed.ts', 'low', 'mid'),
+    f('test/users.test.ts', 'mid', 'low'),
+    f('test/orders.test.ts', 'mid', 'mid'),
+    f('test/invoices.test.ts', 'low', 'mid'),
+    f('test/helpers.ts', 'low', 'low'),
+    f('scripts/backfill-totals.ts', 'low', 'mid'),
+  ],
+};
+
+/** Folders only one person changes (they show "Known by 1 person"); the author's login or the contractor. */
+export const SOLO_FOLDERS: Record<'storefront' | 'api', Record<string, string>> = {
+  storefront: {
+    'src/server': 'priya-raman',
+    'src/hooks': SCAN_CONTRACTOR.name,
+    scripts: SCAN_CONTRACTOR.name,
+    e2e: 'jonas-weber',
+  },
+  api: { 'src/jobs': 'amara-okafor', prisma: 'tomas-lindqvist' },
+};
+
+/** [name, installed, latest (null: the registry did not answer), dev] of the direct dependencies. */
+export type DependencyTemplate = [string, string, string | null, boolean];
+
+export const DEPENDENCIES: Record<'storefront' | 'api', DependencyTemplate[]> = {
+  storefront: [
+    ['next', '16.3.8', '16.3.8', false],
+    ['react', '19.2.8', '19.2.8', false],
+    ['react-dom', '19.2.8', '19.2.8', false],
+    ['@prisma/client', '7.10.1', '7.10.1', false],
+    ['zod', '4.6.5', '4.6.5', false],
+    ['stripe', '18.4.0', '20.1.0', false],
+    ['lodash', '4.17.20', '4.17.21', false],
+    ['jsonwebtoken', '8.5.1', '9.0.2', false],
+    ['iron-session', '8.0.4', '8.0.4', false],
+    ['date-fns', '4.4.0', '4.4.0', false],
+    ['clsx', '2.1.1', '2.1.1', false],
+    ['tailwind-merge', '3.7.1', '3.7.1', false],
+    ['@tanstack/react-query', '5.108.2', '5.108.2', false],
+    ['zustand', '5.1.0', '5.1.0', false],
+    ['nuqs', '2.10.3', '2.10.3', false],
+    ['sharp', '0.34.4', '0.34.5', false],
+    ['resend', '4.8.0', '6.2.0', false],
+    ['@vercel/analytics', '1.5.0', '1.5.0', false],
+    ['uuid', '11.1.0', '11.1.0', false],
+    ['pino', '10.4.0', '10.4.0', false],
+    ['ioredis', '5.8.2', '5.8.2', false],
+    ['slugify', '1.6.6', '1.6.6', false],
+    ['dinero.js', '1.9.1', '1.9.1', false],
+    ['react-hook-form', '7.92.0', '7.92.0', false],
+    ['@hookform/resolvers', '5.9.1', '5.9.1', false],
+    ['motion', '14.14.0', '14.14.0', false],
+    ['radix-ui', '1.8.1', '1.8.1', false],
+    ['sonner', '2.0.8', '2.0.8', false],
+    ['typescript', '5.9.3', '5.9.3', true],
+    ['@types/node', '24.19.2', '24.19.2', true],
+    ['@types/react', '19.2.2', '19.2.2', true],
+    ['eslint', '9.39.5', '9.39.5', true],
+    ['eslint-config-next', '16.3.8', '16.3.8', true],
+    ['prettier', '3.10.1', '3.10.1', true],
+    ['tailwindcss', '4.3.5', '4.3.5', true],
+    ['@tailwindcss/postcss', '4.3.5', '4.3.5', true],
+    ['vitest', '5.1.0', '5.1.1', true],
+    ['@playwright/test', '1.64.0', '1.65.1', true],
+    ['prisma', '7.10.1', '7.10.1', true],
+    ['tsx', '4.23.15', '4.23.15', true],
+    ['msw', '2.11.2', '2.12.0', true],
+    ['@testing-library/react', '16.3.0', '16.3.0', true],
+    ['@types/lodash', '4.17.20', '4.17.20', true],
+    ['@types/jsonwebtoken', '9.0.10', '9.0.10', true],
+    ['husky', '9.1.7', '9.1.7', true],
+    ['lint-staged', '16.2.0', '16.2.6', true],
+  ],
+  api: [
+    ['express', '5.1.0', '5.1.0', false],
+    ['zod', '4.6.5', '4.6.5', false],
+    ['@prisma/client', '7.10.1', '7.10.1', false],
+    ['pino', '10.4.0', '10.4.0', false],
+    ['pino-http', '11.0.0', '11.0.0', false],
+    ['helmet', '8.1.0', '8.1.0', false],
+    ['cors', '2.8.5', '2.8.5', false],
+    ['dotenv', '17.2.3', '17.2.3', false],
+    ['bullmq', '6.7.8', '6.7.8', false],
+    ['ioredis', '5.8.2', '5.8.2', false],
+    ['pg', '8.23.1', '8.23.1', false],
+    ['jose', '6.1.0', '6.1.0', false],
+    ['argon2', '0.44.0', '0.44.0', false],
+    ['date-fns', '4.4.0', '4.4.0', false],
+    ['decimal.js', '10.6.0', '10.6.0', false],
+    ['csv-stringify', '6.6.0', '6.6.0', false],
+    ['nodemailer', '7.0.10', '10.6.6', false],
+    ['undici', '7.16.0', '7.16.0', false],
+    ['typescript', '5.9.3', '5.9.3', true],
+    ['@types/node', '24.19.2', '24.19.2', true],
+    ['@types/express', '5.0.3', '5.0.3', true],
+    ['@types/cors', '2.8.19', '2.8.19', true],
+    ['vitest', '5.1.1', '5.1.1', true],
+    ['supertest', '7.1.4', '7.1.4', true],
+    ['@types/supertest', '6.0.3', '6.0.3', true],
+    ['prisma', '7.10.1', '7.10.1', true],
+    ['tsx', '4.23.15', '4.23.15', true],
+    ['eslint', '9.39.5', '9.39.5', true],
+    ['prettier', '3.9.0', '3.10.1', true],
+    ['testcontainers', '11.7.1', '11.7.2', true],
+    ['@northwind/lint-rules', '1.2.0', null, true],
+  ],
+};
+
+/** OSV advisories of the storefront's pinned versions (the mock OSV serves the same). */
+export const ADVISORIES: Record<
+  string,
+  { id: string; aliases: string[]; summary: string; severity: 'critical' | 'high'; fixed: string }
+> = {
+  'lodash@4.17.20': {
+    id: 'GHSA-35jh-r3h4-6jhm',
+    aliases: ['CVE-2021-23337'],
+    summary: 'Command injection in lodash',
+    severity: 'high',
+    fixed: '4.17.21',
+  },
+  'jsonwebtoken@8.5.1': {
+    id: 'GHSA-27h2-hvpr-p74q',
+    aliases: ['CVE-2022-23529'],
+    summary: 'jsonwebtoken unrestricted key type could lead to legacy keys usage',
+    severity: 'critical',
+    fixed: '9.0.0',
+  },
+};
+
+/** Custom checks per repo (mobile has none). */
+export const CHECKS: Record<
+  'storefront' | 'api',
+  { name: string; instructions: string; mode: 'off' | 'warning' | 'error' }[]
+> = {
+  storefront: [
+    {
+      name: 'No console.log in src',
+      instructions: 'Never call `console.log` in src/; use the logger from src/lib/logger.ts.',
+      mode: 'error',
+    },
+    {
+      name: 'Prices in cents',
+      instructions:
+        'Money amounts are integers in cents. Do not store or compute prices as floating-point dollars, such as `price * 1.2`.',
+      mode: 'warning',
+    },
+  ],
+  api: [
+    {
+      name: 'Validate input with Zod',
+      instructions:
+        'Every route handler must parse `req.body` and `req.query` with a Zod schema before using them.',
+      mode: 'error',
+    },
+    { name: 'No TODO comments', instructions: 'Do not leave `TODO` comments in src/.', mode: 'off' },
+  ],
+};
+
+/** A rejected finding that a learned rule hid (the manual parseInt rule of storefront). */
+export const RULE_HIDDEN: Omit<FindingTemplate, 'wrongNote'> = {
+  repo: 'storefront',
+  category: 'bug',
+  severity: 'minor',
+  file: 'src/lib/pricing.ts',
+  startLine: 12,
+  line: 0,
+  span: 1,
+  title: 'parseInt without a radix',
+  explanation: 'parseInt is called without a radix, so a leading zero could be read as octal in old engines.',
+  suggestion: 'Pass 10 as the second argument.',
+  snippet: code(['  const qty = parseInt(raw);']),
+  confidence: 0.44,
+};

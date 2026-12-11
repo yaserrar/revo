@@ -39,6 +39,32 @@ export const METRICS = {
     unit: 'USD',
     definition: 'Money spent since the 1st of the month (UTC), against the monthly budget.',
   },
+  fixRate: {
+    label: 'Fix rate',
+    unit: '% fixed',
+    definition:
+      'Problems fixed by a later push ÷ problems Revo raised, for PRs reviewed in the window. Problems still open on open PRs count as raised, not fixed.',
+  },
+  costPerMergedPr: {
+    label: 'Cost per merged PR',
+    unit: 'USD',
+    definition: 'All money spent on PRs merged in the window that Revo reviewed ÷ the number of those PRs.',
+  },
+  timeToFirstReview: {
+    label: 'Time to first human review',
+    unit: 'hours',
+    definition: 'From PR opened to the first review by a person other than the author or a bot.',
+  },
+  timeToMerge: {
+    label: 'Time to merge',
+    unit: 'hours',
+    definition: 'From PR opened to merge, for PRs merged in the window.',
+  },
+  stalePrs: {
+    label: 'Stale PRs',
+    unit: 'PRs',
+    definition: 'Open, non-draft PRs with no activity on GitHub and no Revo review for 7 days or more.',
+  },
 } as const satisfies Record<string, MetricDefinition>;
 
 export type MetricKey = keyof typeof METRICS;

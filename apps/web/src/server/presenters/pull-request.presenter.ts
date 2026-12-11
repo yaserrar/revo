@@ -6,6 +6,7 @@ import {
   type Severity,
   type SeverityCounts,
 } from '@revo/shared';
+import { reviewCheckPassed } from './review.presenter';
 
 export type PullRequestRow = PullRequest & {
   repo: Pick<Repo, 'id' | 'fullName'>;
@@ -46,6 +47,7 @@ export function presentPullRequestSummary(p: PullRequestRow, now: Date = new Dat
           costUsd: decimalToNumber(latest.costUsd),
           skipReason: latest.skipReason,
           stale: isStaleInFlight(latest, now),
+          checkPassed: reviewCheckPassed(latest),
         }
       : null,
     severityCounts:

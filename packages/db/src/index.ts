@@ -12,5 +12,10 @@ export {
   type FreeTierAccount,
   type FreeTierUsage,
 } from './free-tier';
-export { pruneWebhookDeliveries, WEBHOOK_DELIVERY_RETENTION_DAYS } from './retention';
+export {
+  pruneRepoSnapshots,
+  pruneWebhookDeliveries,
+  REPO_SNAPSHOT_RETENTION_DAYS,
+  WEBHOOK_DELIVERY_RETENTION_DAYS,
+} from './retention';
 export type { EnumParity } from './enum-parity';

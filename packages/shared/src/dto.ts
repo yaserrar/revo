@@ -7,12 +7,15 @@
 import type {
   AccountType,
   Category,
+  CheckMode,
+  CheckStatus,
   FeedbackOutcome,
   FeedbackSource,
   FindingResolution,
   PrState,
   ReviewStatus,
   ReviewTrigger,
+  RuleSource,
   ScoreLabel,
   Severity,
   SkipReason,
@@ -105,6 +108,8 @@ export type FindingDto = {
   resolution: FindingResolution | null;
   /** The commit whose review saw the fix. */
   resolvedSha: string | null;
+  /** The learned rule that rejected this finding (rejected findings only); null otherwise. */
+  suppressedByRule: { id: string; text: string } | null;
 };
 
 export type ReviewDto = {
@@ -138,6 +143,12 @@ export type ReviewDto = {
   updatedAt: string;
   /** Queued or running and untouched for REVIEW_STALE_AFTER_MS (30 min): it may have lost its job. */
   stale: boolean;
+  /** `passed && checksFailed === 0`: the Revo check on GitHub passed. Null when the review is not done. */
+  checkPassed: boolean | null;
+  /** Error-mode custom checks that failed (they fail the Revo check, never the score). */
+  checksFailed: number;
+  /** Warning-mode custom checks that failed. */
+  checksWarned: number;
   finishedAt: string | null;
 };
 
@@ -165,9 +176,72 @@ export type PullRequestSummaryDto = {
     | 'costUsd'
     | 'skipReason'
     | 'stale'
+    | 'checkPassed'
   > | null;
   /** Confirmed findings of the latest done review. */
   severityCounts: SeverityCounts;
   lastReviewedAt: string | null;
   openedAt: string;
+};
+
+// ── Repo insights (docs/specs/repo-insights.md §6.4) ────────────────────────
+
+/** A learned rule (`GET /api/repos/[id]/rules`). */
+export type RepoRuleDto = {
+  id: string;
+  repoId: string;
+  text: string;
+  category: Category | null;
+  pathGlob: string | null;
+  enabled: boolean;
+  source: RuleSource;
+  note: string | null;
+  /** Where it was learned; the ids are null once those rows are gone (titles are copies). */
+  sourceFinding: {
+    id: string | null;
+    title: string | null;
+    pullRequestId: string | null;
+    prNumber: number | null;
+  };
+  createdByLogin: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Set only by a person's edit (PATCH); null = never edited. */
+  editedAt: string | null;
+  editedBy: string | null;
+  /** `source === 'github_resolved' && !enabled && !editedAt`: shown in the suggestions group. */
+  suggested: boolean;
+  /** Reviews that were sent this rule. */
+  appliedCount: number;
+  /** Findings this rule hid, ever and in the last 30 days. */
+  suppressedCount: number;
+  suppressed30d: number;
+  /** `suppressed30d >= NOISY_RULE_SUPPRESSED_30D`: "Check this rule: it hides a lot". */
+  noisy: boolean;
+};
+
+/** A custom check (`GET /api/repos/[id]/checks`). */
+export type RepoCheckDto = {
+  id: string;
+  repoId: string;
+  name: string;
+  instructions: string;
+  mode: CheckMode;
+  position: number;
+  /** "Failed in 2 of the last 20 reviews". */
+  failedRecent: { failed: number; of: number };
+  updatedAt: string;
+};
+
+/** One custom check's result in one review (`ReviewDetailDto.checks`). */
+export type ReviewCheckResultDto = {
+  id: string;
+  /** Null once the check was deleted (name and mode are copies). */
+  checkId: string | null;
+  name: string;
+  mode: CheckMode;
+  status: CheckStatus;
+  reason: string;
+  file: string | null;
+  line: number | null;
 };

@@ -103,6 +103,61 @@ enum RepoPermission {
   admin
 }
 
+/// Where a learned rule came from.
+enum RuleSource {
+  /// A Wrong vote in the dashboard.
+  vote
+  /// A 👎 on GitHub by someone with write access in Revo.
+  github_vote
+  /// A resolved Revo thread on GitHub (always created disabled: a suggestion).
+  github_resolved
+  /// Written by hand on the repo page.
+  manual
+}
+
+/// How a custom check counts: off, shown only (warning), or failing the Revo check (error).
+enum CheckMode {
+  off
+  warning
+  error
+}
+
+/// One custom check's result in one review.
+enum CheckStatus {
+  pass
+  fail
+  not_applicable
+}
+
+/// What a clone-based scan computes: hotspots and ownership (code), or dependency health.
+enum ScanKind {
+  code
+  dependencies
+}
+
+enum ScanStatus {
+  queued
+  running
+  done
+  failed
+}
+
+enum DigestChannel {
+  email
+  slack
+}
+
+/// A scheduled weekly digest, or a test sent from the settings.
+enum DigestKind {
+  weekly
+  test
+}
+
+enum DeliveryStatus {
+  sent
+  failed
+}
+
 // ── Users and access ────────────────────────────────────────────────────────
 
 /// A person who signed in with GitHub. Sessions are Auth.js JWTs (no session table).
@@ -181,12 +236,19 @@ model Repo {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  installation Installation  @relation(fields: [installationId], references: [id], onDelete: Cascade)
-  settings     RepoSettings?
-  pullRequests PullRequest[]
-  reviews      Review[]
-  access       RepoAccess[]
-  costs        ReviewCost[]
+  installation     Installation        @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  settings         RepoSettings?
+  pullRequests     PullRequest[]
+  reviews          Review[]
+  access           RepoAccess[]
+  costs            ReviewCost[]
+  rules            RepoRule[]
+  checks           RepoCheck[]
+  checkResults     ReviewCheckResult[]
+  snapshots        RepoSnapshot[]
+  scans            RepoScan[]
+  digest           RepoDigest?
+  digestDeliveries DigestDelivery[]
 
   @@index([installationId])
   @@index([fullName])
@@ -214,33 +276,45 @@ model RepoSettings {
 // ── Pull requests and reviews ───────────────────────────────────────────────
 
 model PullRequest {
-  id               String    @id @default(cuid())
-  repoId           String
-  githubId         BigInt?
-  number           Int
-  title            String
-  body             String    @default("")
-  author           String
-  authorAvatarUrl  String?
-  baseRef          String
-  headRef          String
-  headSha          String
-  draft            Boolean   @default(false)
-  state            PrState   @default(open)
-  url              String
-  summaryCommentId BigInt?
+  id                 String    @id @default(cuid())
+  repoId             String
+  githubId           BigInt?
+  number             Int
+  title              String
+  body               String    @default("")
+  author             String
+  authorAvatarUrl    String?
+  baseRef            String
+  headRef            String
+  headSha            String
+  draft              Boolean   @default(false)
+  state              PrState   @default(open)
+  url                String
+  summaryCommentId   BigInt?
   /// GitHub's created_at for the PR.
-  openedAt         DateTime  @default(now())
-  mergedAt         DateTime?
-  closedAt         DateTime?
-  lastReviewedAt   DateTime?
+  openedAt           DateTime  @default(now())
+  mergedAt           DateTime?
+  closedAt           DateTime?
+  lastReviewedAt     DateTime?
   /// Last time reactions and resolved threads of Revo's inline comments were read from GitHub.
-  feedbackSyncedAt DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  feedbackSyncedAt   DateTime?
+  /// Lines added / deleted and files changed, from the pull_request payload or the live PR.
+  additions          Int?
+  deletions          Int?
+  changedFiles       Int?
+  /// GitHub's updated_at (payload or live PR). Activity for "stale"; never use the row's updatedAt.
+  githubUpdatedAt    DateTime?
+  /// Earliest review submitted by a person other than the author or a bot (GET pulls/:n/reviews).
+  firstHumanReviewAt DateTime?
+  /// Logins of people (not the author, not bots) who submitted a review.
+  humanReviewers     String[]  @default([])
+  reviewsSyncedAt    DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  repo    Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  reviews Review[]
+  repo      Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  reviews   Review[]
+  rulesFrom RepoRule[] @relation("RuleSourcePr")
 
   @@unique([repoId, number])
   @@index([repoId, state])
@@ -279,15 +353,20 @@ model Review {
   /// What paid for the latest run (null on older rows = revo).
   aiSource         AiSource?
   checkRunId       BigInt?
+  /// Error-mode custom checks that failed (they fail the Revo check, never the score).
+  checksFailed     Int           @default(0)
+  /// Warning-mode custom checks that failed.
+  checksWarned     Int           @default(0)
   startedAt        DateTime?
   finishedAt       DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
-  pullRequest PullRequest  @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
-  repo        Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
-  findings    Finding[]
-  costs       ReviewCost[]
+  pullRequest  PullRequest         @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  repo         Repo                @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  findings     Finding[]
+  costs        ReviewCost[]
+  checkResults ReviewCheckResult[]
 
   @@unique([pullRequestId, headSha])
   @@index([createdAt])
@@ -298,47 +377,52 @@ model Review {
 
 /// A finding from pass 1, confirmed (verified = true) or rejected by pass 2.
 model Finding {
-  id               String    @id @default(cuid())
-  reviewId         String
+  id                 String             @id @default(cuid())
+  reviewId           String
   /// Order in the review, 0 = most important.
-  index            Int
+  index              Int
   /// Values of CATEGORIES in @revo/shared, validated with Zod.
-  category         String
-  severity         Severity
+  category           String
+  severity           Severity
   /// Severity from pass 1 when pass 2 lowered it.
-  originalSeverity Severity?
-  file             String
-  lineStart        Int
-  lineEnd          Int
-  title            String
-  explanation      String
-  suggestion       String
+  originalSeverity   Severity?
+  file               String
+  lineStart          Int
+  lineEnd            Int
+  title              String
+  explanation        String
+  suggestion         String
   /// The code lines for display (at most 30, never full files).
-  snippet          String
+  snippet            String
   /// Line number of the first line of `snippet`.
-  snippetStartLine Int       @default(1)
-  confidence       Float
-  verified         Boolean
-  rejectReason     String?
-  posted           Boolean   @default(false)
-  githubCommentId  BigInt?
+  snippetStartLine   Int                @default(1)
+  confidence         Float
+  verified           Boolean
+  rejectReason       String?
+  posted             Boolean            @default(false)
+  githubCommentId    BigInt?
   /// Exact new code for lines lineStart..lineEnd: the one-click suggested change on GitHub.
-  replacement      String?
+  replacement        String?
   /// Head commit of the earlier review that first found it, when it is still open from then.
-  openSince        String?
+  openSince          String?
   /// Set on an earlier review's finding when a later push fixed it or a person dismissed it.
-  resolution       FindingResolution?
-  resolvedAt       DateTime?
+  resolution         FindingResolution?
+  resolvedAt         DateTime?
   /// The commit whose review saw the fix.
-  resolvedSha      String?
-  createdAt        DateTime  @default(now())
+  resolvedSha        String?
+  /// The learned rule that rejected this finding (pass 2 or the rule filter).
+  suppressedByRuleId String?
+  createdAt          DateTime           @default(now())
 
-  review    Review     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
-  feedbacks Feedback[]
+  review           Review     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  feedbacks        Feedback[]
+  suppressedByRule RepoRule?  @relation("RuleSuppressed", fields: [suppressedByRuleId], references: [id], onDelete: SetNull)
+  rulesFrom        RepoRule[] @relation("RuleSourceFinding")
 
   @@index([reviewId, verified])
   @@index([file])
   @@index([githubCommentId])
+  @@index([suppressedByRuleId])
 }
 
 model Feedback {
@@ -399,6 +483,162 @@ model FreeTierUsage {
   @@index([accountGithubId, spentAt])
   @@index([accountLogin, spentAt])
   @@index([spentAt])
+}
+
+// ── Repo insights (docs/specs/repo-insights.md §5) ──────────────────────────
+
+/// A rule Revo learned from a dismissal (or one written by hand). Sent to both review passes.
+model RepoRule {
+  id                  String     @id @default(cuid())
+  repoId              String
+  text                String
+  /// Matcher used by the deterministic rule filter (null = any).
+  category            String?
+  pathGlob            String?
+  titleKey            String?
+  note                String?
+  enabled             Boolean    @default(true)
+  source              RuleSource
+  /// The finding that was voted Wrong or resolved; null after that finding row is replaced.
+  sourceFindingId     String?
+  /// Copies kept for display when the finding row is gone.
+  sourcePullRequestId String?
+  sourceTitle         String?
+  createdByUserId     String?
+  createdByLogin      String?
+  /// Reviews that were sent this rule.
+  appliedCount        Int        @default(0)
+  /// Set only by PATCH /api/repos/[id]/rules/[ruleId]. Null = never edited by a person.
+  editedAt            DateTime?
+  editedBy            String?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  repo              Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  sourceFinding     Finding?     @relation("RuleSourceFinding", fields: [sourceFindingId], references: [id], onDelete: SetNull)
+  sourcePullRequest PullRequest? @relation("RuleSourcePr", fields: [sourcePullRequestId], references: [id], onDelete: SetNull)
+  suppressed        Finding[]    @relation("RuleSuppressed")
+
+  @@unique([repoId, sourceFindingId])
+  @@index([repoId, enabled])
+}
+
+/// A plain-English check evaluated in pass 1 of every review.
+model RepoCheck {
+  id           String    @id @default(cuid())
+  repoId       String
+  name         String
+  instructions String
+  mode         CheckMode @default(warning)
+  position     Int       @default(0)
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  repo    Repo                @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  results ReviewCheckResult[]
+
+  @@index([repoId, position])
+}
+
+/// One custom check's result in one review. Name and mode are copied so history survives edits.
+model ReviewCheckResult {
+  id        String      @id @default(cuid())
+  reviewId  String
+  repoId    String
+  checkId   String?
+  name      String
+  mode      CheckMode
+  status    CheckStatus
+  reason    String
+  file      String?
+  line      Int?
+  createdAt DateTime    @default(now())
+
+  review Review     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  repo   Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  check  RepoCheck? @relation(fields: [checkId], references: [id], onDelete: SetNull)
+
+  @@unique([reviewId, checkId])
+  @@index([repoId, createdAt])
+}
+
+/// Metrics of one repo for one UTC day (7/30/90-day windows ending that day). data: RepoSnapshotDataSchema.
+model RepoSnapshot {
+  id        String   @id @default(cuid())
+  repoId    String
+  day       DateTime @db.Date
+  version   Int      @default(1)
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, day])
+}
+
+/// Latest clone-based scan of a repo per kind. data keeps the last good result when a scan fails.
+model RepoScan {
+  id            String     @id @default(cuid())
+  repoId        String
+  kind          ScanKind
+  status        ScanStatus @default(queued)
+  /// 'schedule' or 'manual'.
+  trigger       String     @default("schedule")
+  headSha       String?
+  defaultBranch String?
+  /// CodeScanDataSchema (code) or DependencyScanDataSchema (dependencies).
+  data          Json?
+  /// When `data` was produced.
+  dataAt        DateTime?
+  error         String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, kind])
+}
+
+/// Weekly digest settings of a repo.
+model RepoDigest {
+  repoId           String        @id
+  enabled          Boolean       @default(false)
+  channel          DigestChannel @default(email)
+  recipients       String[]      @default([])
+  /// Slack incoming-webhook URL, AES-256-GCM encrypted (@revo/shared/secret-box).
+  slackWebhookEnc  String?
+  /// Last 4 characters of that URL, for display only.
+  slackWebhookHint String?
+  /// ISO weekday, 1 = Monday.
+  weekday          Int           @default(1)
+  lastSentAt       DateTime?
+  lastError        String?
+  updatedBy        String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+}
+
+/// One digest send attempt (weekly or test). Weekly sends are unique per ISO week by job id.
+model DigestDelivery {
+  id        String         @id @default(cuid())
+  repoId    String
+  kind      DigestKind
+  /// ISO week, e.g. 2026-W50.
+  week      String
+  channel   DigestChannel
+  status    DeliveryStatus
+  error     String?
+  createdAt DateTime       @default(now())
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, kind, week])
 }
 
 // ── Operations ──────────────────────────────────────────────────────────────

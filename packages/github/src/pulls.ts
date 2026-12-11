@@ -21,6 +21,8 @@ export type PullRequestInfo = {
   additions: number;
   deletions: number;
   createdAt: string;
+  /** GitHub's updated_at: any activity on the PR (comments, reviews, pushes). */
+  updatedAt: string;
   mergedAt: string | null;
   closedAt: string | null;
 };
@@ -53,9 +55,39 @@ export async function getPullRequest(
     additions: data.additions,
     deletions: data.deletions,
     createdAt: data.created_at,
+    updatedAt: data.updated_at,
     mergedAt: data.merged_at,
     closedAt: data.closed_at,
   };
+}
+
+/** A review submitted on a PR (GET pulls/{n}/reviews). `user` is null for deleted accounts. */
+export type PullRequestReview = {
+  id: number;
+  user: { login: string; type: string } | null;
+  /** APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING (not submitted yet). */
+  state: string;
+  /** Null while PENDING. */
+  submittedAt: string | null;
+};
+
+/** Every review of a PR, across all pages, oldest first (as GitHub lists them). */
+export async function listPullRequestReviews(
+  octokit: GithubClient,
+  ref: RepoRef,
+  number: number,
+): Promise<PullRequestReview[]> {
+  const reviews = await octokit.paginate('GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews', {
+    ...ref,
+    pull_number: number,
+    per_page: 100,
+  });
+  return reviews.map((r) => ({
+    id: Number(r.id),
+    user: r.user ? { login: r.user.login, type: r.user.type } : null,
+    state: r.state,
+    submittedAt: r.submitted_at ?? null,
+  }));
 }
 
 /** One changed file as GitHub lists it. `patch` is missing for binary or very large diffs. */

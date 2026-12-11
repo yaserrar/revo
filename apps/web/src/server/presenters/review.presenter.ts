@@ -2,6 +2,15 @@ import 'server-only';
 import { decimalToNumber, type Review } from '@revo/db';
 import { isStaleInFlight, type ReviewDto } from '@revo/shared';
 
+/**
+ * The Revo check on GitHub passed: the score verdict passed and no error-mode
+ * custom check failed. Null while the review is not done.
+ */
+export function reviewCheckPassed(r: Pick<Review, 'status' | 'passed' | 'checksFailed'>): boolean | null {
+  if (r.status !== 'done' || r.passed === null) return null;
+  return r.passed && r.checksFailed === 0;
+}
+
 /** `now` decides `stale`; pass one instant when presenting several reviews. */
 export function presentReview(r: Review, now: Date = new Date()): ReviewDto {
   return {
@@ -30,6 +39,9 @@ export function presentReview(r: Review, now: Date = new Date()): ReviewDto {
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
     stale: isStaleInFlight(r, now),
+    checkPassed: reviewCheckPassed(r),
+    checksFailed: r.checksFailed,
+    checksWarned: r.checksWarned,
     finishedAt: r.finishedAt?.toISOString() ?? null,
   };
 }

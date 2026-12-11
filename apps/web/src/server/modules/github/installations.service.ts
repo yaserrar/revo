@@ -2,6 +2,7 @@ import 'server-only';
 import { accountType, type InstallationEvent, type InstallationRepositoriesEvent } from '@revo/github';
 import { prisma } from '~/server/config/prisma';
 import { logger } from '~/server/config/logger';
+import { purgeInsightsJobs } from '~/server/queue/insights-queue';
 import { purgeRepoJobs } from '~/server/queue/review-queue';
 
 type InstallationInput = InstallationEvent['installation'];
@@ -91,6 +92,11 @@ async function forgetRepos(
     logger.info({ repos: repoGithubIds.length, jobs: removed }, 'queue jobs of removed repos purged');
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'could not purge queue jobs');
+  }
+  try {
+    await purgeInsightsJobs(repoGithubIds);
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'could not purge insights jobs');
   }
 }
 

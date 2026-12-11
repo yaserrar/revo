@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Feedback, Finding, User } from '@revo/db';
+import type { Feedback, Finding, RepoRule, User } from '@revo/db';
 import { CategorySchema, type FeedbackDto, type FeedbackOutcome, type FindingDto } from '@revo/shared';
 
 export type FeedbackRow = Feedback & { user: Pick<User, 'login' | 'avatarUrl'> | null };
@@ -36,8 +36,15 @@ export function feedbackFrom(rows: readonly Pick<Feedback, 'source'>[]): Finding
   };
 }
 
-/** A finding with every user's feedback loaded; `userId` picks "my" feedback. */
-export function presentFinding(f: Finding & { feedbacks: FeedbackRow[] }, userId: string): FindingDto {
+/**
+ * A finding with every user's feedback loaded; `userId` picks "my" feedback.
+ * Include `suppressedByRule: { select: { id: true, text: true } }` to name the
+ * rule that hid a rejected finding (absent = null).
+ */
+export function presentFinding(
+  f: Finding & { feedbacks: FeedbackRow[]; suppressedByRule?: Pick<RepoRule, 'id' | 'text'> | null },
+  userId: string,
+): FindingDto {
   const mine = f.feedbacks.find((x) => x.userId === userId);
   return {
     id: f.id,
@@ -65,5 +72,8 @@ export function presentFinding(f: Finding & { feedbacks: FeedbackRow[] }, userId
     openSince: f.openSince,
     resolution: f.resolution,
     resolvedSha: f.resolvedSha,
+    suppressedByRule: f.suppressedByRule
+      ? { id: f.suppressedByRule.id, text: f.suppressedByRule.text }
+      : null,
   };
 }

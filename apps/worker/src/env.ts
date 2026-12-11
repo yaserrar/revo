@@ -1,5 +1,8 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { GithubAppConfigSchema } from '@revo/github';
+import type { ScanEnv } from './scan/checkout';
 import {
   DEFAULT_FREE_MONTHLY_CAP_USD,
   DEFAULT_FREE_REVIEWS_PER_MONTH,
@@ -48,6 +51,7 @@ export const WorkerEnvSchema = z
      * the key is derived from when TOKEN_ENCRYPTION_KEY is not set).
      */
     TOKEN_ENCRYPTION_KEY: optional,
+    /** Also signs digest unsubscribe links (the same as the web app): digests are not emailed without it. */
     AUTH_SECRET: optional,
     /** Free tier: reviews per account per UTC month on Revo's key. */
     FREE_REVIEWS_PER_MONTH: numberOr(DEFAULT_FREE_REVIEWS_PER_MONTH).pipe(z.number().int()),
@@ -57,10 +61,30 @@ export const WorkerEnvSchema = z
     REVO_OWNER_ACCOUNTS: optional.transform(parseOwnerAccounts),
     /** Self-hosted, single owner: accounts may use the Claude subscription logged in on this machine. */
     REVO_ALLOW_CLAUDE_SUBSCRIPTION: flag,
+    // ── Repo insights (docs/specs/repo-insights.md §6.7) ──
+    /** Insights jobs (snapshots, scans, flow syncs, digests) in parallel. */
+    INSIGHTS_CONCURRENCY: numberOr(1).pipe(z.number().int().min(1).max(4)),
+    /** Repos larger than this (GitHub's size) are not cloned for a scan. */
+    SCAN_MAX_REPO_MB: numberOr(300).pipe(z.number().int().min(1)),
+    /** Timeout of the clone; later git commands get 60 s each. */
+    SCAN_TIMEOUT_MS: numberOr(120_000).pipe(z.number().int().min(1000)),
+    /** Tests only: copy this local repository instead of cloning from GitHub; see scanFixtureDir(). */
+    SCAN_FIXTURE_DIR: optional,
+    /** Vulnerability and registry lookups (package names and versions only); overrides see serviceUrl(). */
+    OSV_API_URL: optional,
+    NPM_REGISTRY_URL: optional,
+    PYPI_URL: optional,
+    /** `smtp` (needs SMTP_URL) or `log` (JSON files in DIGEST_LOG_DIR); default smtp when SMTP_URL is set. */
+    DIGEST_TRANSPORT: optional.pipe(z.enum(['smtp', 'log']).optional()),
+    /** nodemailer connection URL, e.g. smtps://user:pass@smtp.example.com:465. */
+    SMTP_URL: optional,
+    DIGEST_FROM: optional.transform((v) => v ?? 'Revo <digest@localhost>'),
+    DIGEST_LOG_DIR: optional.transform((v) => v ?? join(tmpdir(), 'revo-digests')),
   })
   .transform((env) => ({
     ...env,
     REVO_ENGINE: env.REVO_ENGINE ?? (env.ANTHROPIC_API_KEY ? 'claude' : 'fake'),
+    DIGEST_TRANSPORT: env.DIGEST_TRANSPORT ?? (env.SMTP_URL ? ('smtp' as const) : ('log' as const)),
   }))
   .superRefine((env, ctx) => {
     // The fake engine posts made-up findings and scores: never on real PRs,
@@ -72,6 +96,13 @@ export const WorkerEnvSchema = z
         path: ['REVO_ENGINE'],
         message:
           'the fake engine is refused with the real GitHub (it would post made-up findings on real PRs): set ANTHROPIC_API_KEY, or point GITHUB_API_URL at the mock GitHub (REVO_TEST_MODE=1 only for tests)',
+      });
+    }
+    if (env.DIGEST_TRANSPORT === 'smtp' && !env.SMTP_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMTP_URL'],
+        message: 'DIGEST_TRANSPORT=smtp needs SMTP_URL (or use DIGEST_TRANSPORT=log)',
       });
     }
     if (env.REVO_ENGINE === 'claude' && !env.ANTHROPIC_API_KEY) {
@@ -114,4 +145,49 @@ export function githubConfig(env: WorkerEnv) {
     privateKey: env.GITHUB_APP_PRIVATE_KEY,
     apiUrl: githubApiUrl(env),
   });
+}
+
+type OverrideEnv = Pick<WorkerEnv, 'NODE_ENV' | 'REVO_TEST_MODE'>;
+
+/**
+ * A base URL with a test override (OSV, npm registry, PyPI): the override is
+ * honoured outside production, and in production only with REVO_TEST_MODE=1
+ * and a localhost URL (one path segment allowed, e.g. the mock's /osv).
+ */
+export function serviceUrl(env: OverrideEnv, override: string | undefined, fallback: string): string {
+  const url = override?.replace(/\/$/, '');
+  if (url && env.NODE_ENV !== 'production') return url;
+  if (url && env.REVO_TEST_MODE && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[\w.-]+)?$/.test(url))
+    return url;
+  return fallback;
+}
+
+/** Settings of a repo scan (the `ScanEnv` of scan/checkout.ts). */
+export function scanEnv(env: WorkerEnv): ScanEnv {
+  return {
+    maxRepoMb: env.SCAN_MAX_REPO_MB,
+    timeoutMs: env.SCAN_TIMEOUT_MS,
+    osvApiUrl: serviceUrl(env, env.OSV_API_URL, 'https://api.osv.dev'),
+    npmRegistryUrl: serviceUrl(env, env.NPM_REGISTRY_URL, 'https://registry.npmjs.org'),
+    pypiUrl: serviceUrl(env, env.PYPI_URL, 'https://pypi.org'),
+  };
+}
+
+/**
+ * SCAN_FIXTURE_DIR, honoured like the URL overrides: outside production, or
+ * with REVO_TEST_MODE=1. Undefined = clone from GitHub.
+ */
+export function scanFixtureDir(env: Pick<WorkerEnv, 'NODE_ENV' | 'REVO_TEST_MODE' | 'SCAN_FIXTURE_DIR'>) {
+  if (!env.SCAN_FIXTURE_DIR) return undefined;
+  return env.NODE_ENV !== 'production' || env.REVO_TEST_MODE ? env.SCAN_FIXTURE_DIR : undefined;
+}
+
+/** How weekly digests leave the worker. */
+export type DigestTransportConfig =
+  { kind: 'smtp'; smtpUrl: string; from: string } | { kind: 'log'; dir: string; from: string };
+
+export function digestTransportConfig(env: WorkerEnv): DigestTransportConfig {
+  return env.DIGEST_TRANSPORT === 'smtp' && env.SMTP_URL
+    ? { kind: 'smtp', smtpUrl: env.SMTP_URL, from: env.DIGEST_FROM }
+    : { kind: 'log', dir: env.DIGEST_LOG_DIR, from: env.DIGEST_FROM };
 }

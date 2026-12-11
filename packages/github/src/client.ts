@@ -11,11 +11,26 @@ export type GithubClient = InstanceType<typeof RevoOctokit>;
 /** Who the App is on GitHub: its comments are written by `botLogin` ("<slug>[bot]"). */
 export type AppIdentity = { appId: number; slug: string; botLogin: string };
 
+/** A short-lived installation token (about 1 hour), e.g. for `git clone` of one repo. */
+export type InstallationToken = { token: string; expiresAt: string };
+
+/** Narrows a minted token: some repos only, some permissions only (never more than the App has). */
+export type InstallationTokenScope = {
+  repositoryIds?: number[];
+  permissions?: Record<string, 'read' | 'write'>;
+};
+
 export type GithubApp = {
   /** An Octokit authenticated as one installation (token minted and cached by @octokit/auth-app). */
   installation(installationId: number): Promise<GithubClient>;
   /** The App's id, slug and bot login (GET /app, read once and cached). */
   identity(): Promise<AppIdentity>;
+  /**
+   * A new installation token limited to `scope` (repo scans ask for
+   * `{ repositoryIds: [id], permissions: { contents: 'read' } }`). Never log it
+   * or put it in a URL or argv.
+   */
+  installationToken(installationId: number, scope?: InstallationTokenScope): Promise<InstallationToken>;
 };
 
 /** Repo coordinates for REST calls. */
@@ -41,6 +56,17 @@ export function createGithubApp(config: Pick<GithubAppConfig, 'appId' | 'private
   let identity: Promise<AppIdentity> | null = null;
   return {
     installation: (installationId) => app.getInstallationOctokit(installationId),
+    installationToken: async (installationId, scope = {}) => {
+      const auth = (await app.octokit.auth({
+        type: 'installation',
+        installationId,
+        ...(scope.repositoryIds ? { repositoryIds: scope.repositoryIds } : {}),
+        ...(scope.permissions ? { permissions: scope.permissions } : {}),
+        // Always a fresh token: a clone must not start with a cached one about to expire.
+        refresh: true,
+      })) as { token: string; expiresAt: string };
+      return { token: auth.token, expiresAt: auth.expiresAt };
+    },
     identity: () => {
       identity ??= app.octokit
         .request('GET /app')

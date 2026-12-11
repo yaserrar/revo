@@ -12,6 +12,8 @@ export {
   type AppIdentity,
   type GithubApp,
   type GithubClient,
+  type InstallationToken,
+  type InstallationTokenScope,
   type RepoRef,
 } from './client';
 export {
@@ -20,11 +22,14 @@ export {
   getFileContent,
   getPullRequest,
   listPullRequestFiles,
+  listPullRequestReviews,
   searchCodePaths,
   type ComparedFile,
   type PullRequestFile,
   type PullRequestInfo,
+  type PullRequestReview,
 } from './pulls';
+export { getRepository, type RepositoryInfo } from './repos';
 export {
   FAILED_TITLE,
   REVIEWING_TITLE,
