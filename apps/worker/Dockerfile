@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Revo worker: BullMQ consumer of the "reviews" queue (tsup bundle + prod deps).
+# Revo worker: BullMQ consumer of the "reviews" and "insights" queues (tsup bundle + prod deps).
 # Build from the repo root:  docker build -f apps/worker/Dockerfile -t revo-worker .
 ARG NODE_IMAGE=node:24-alpine
 
@@ -34,6 +34,8 @@ FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup -S -g 1001 revo && adduser -S -u 1001 -G revo revo
+# Repo scans (insights queue) clone with git: shallow, token through git's environment config.
+RUN apk add --no-cache git
 COPY --from=build --chown=revo:revo /out ./
 USER revo
 # The worker touches /tmp/revo-worker.heartbeat every 15 s while BullMQ runs and Postgres answers.

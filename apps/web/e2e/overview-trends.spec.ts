@@ -211,10 +211,15 @@ test.describe('trends', () => {
     await page.goto('/trends?range=90d');
     const files = page.getByRole('region', { name: 'Most flagged files' });
     await expect(files.getByRole('heading', { name: 'Most flagged files' })).toBeVisible();
-    const fileLinks = files.locator('a[href^="/repos/"]');
-    await expect(fileLinks.first()).toBeVisible();
-    for (const href of await fileLinks.evaluateAll((els) => els.map((a) => a.getAttribute('href'))))
+    // Repo names keep the window; file paths open the repo's hotspots (Code health is not windowed).
+    const repoLinks = files.locator('a[href^="/repos/"]:not([href*="tab=health"])');
+    await expect(repoLinks.first()).toBeVisible();
+    for (const href of await repoLinks.evaluateAll((els) => els.map((a) => a.getAttribute('href'))))
       expect(href).toMatch(/^\/repos\/[^/?]+\?range=90d$/);
+    const hotspotLinks = files.locator('a[href*="tab=health"]');
+    await expect(hotspotLinks).toHaveCount(await repoLinks.count());
+    for (const href of await hotspotLinks.evaluateAll((els) => els.map((a) => a.getAttribute('href'))))
+      expect(href).toMatch(/^\/repos\/[^/?]+\?tab=health#hotspots$/);
 
     const legend = page.getByRole('list', { name: 'Legend' }).first();
     const legendLinks = legend.locator('a[href^="/repos/"]');

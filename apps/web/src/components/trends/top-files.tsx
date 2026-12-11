@@ -9,7 +9,8 @@ const plural = (n: number, word: string) => `${formatInt(n)} ${word}${n === 1 ? 
 
 /**
  * "Most flagged files": the 10 files with the most confirmed findings, ranked,
- * with a severity-split rule; the repo name links to its page (same window).
+ * with a severity-split rule; the file links to the repo's hotspots (Code health
+ * is not windowed), the repo name to its page (same window).
  */
 export function TopFiles({ files, range }: { files: TrendsDto['topFiles']; range: InsightRange }) {
   const max = Math.max(1, ...files.map((f) => f.findings));
@@ -31,8 +32,14 @@ export function TopFiles({ files, range }: { files: TrendsDto['topFiles']; range
               {i + 1}
             </span>
             <div className="min-w-0">
-              <p className="truncate font-mono text-[13px]" title={f.file}>
-                {f.file}
+              <p className="truncate font-mono text-[13px]">
+                <Link
+                  href={`${repoPageHref(f.repoId, { tab: 'health' })}#hotspots`}
+                  title={`${f.file}: see it among the hotspots of ${splitFullName(f.repoFullName).name}`}
+                  className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {f.file}
+                </Link>
               </p>
               <div
                 className="mt-2 flex h-1.5 gap-px overflow-hidden rounded-full"
