@@ -8,6 +8,7 @@ import { appDebugRoutes } from './routes/app-debug';
 import { oauthRoutes } from './routes/oauth';
 import { osvRoutes } from './routes/osv';
 import { registryRoutes } from './routes/registry';
+import { slackRoutes } from './routes/slack';
 import { userRoutes } from './routes/user';
 import { MockState } from './state';
 
@@ -53,6 +54,8 @@ export function createMockGithubServer({
     ...appDebugRoutes(app),
     ...anthropicRoutes(),
     ...manifestRoutes(),
+    // Repo insights (docs/specs/repo-insights.md §4.8, §4.9): Slack webhooks, OSV.dev, npm and PyPI.
+    ...slackRoutes(),
     ...osvRoutes(),
     ...registryRoutes(),
     ...extraRoutes,

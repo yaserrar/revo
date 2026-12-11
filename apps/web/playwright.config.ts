@@ -27,6 +27,12 @@ if (e2eDatabase === null || !(SCRATCH_DATABASES as readonly string[]).includes(e
 }
 process.env.DATABASE_URL = E2E_DATABASE_URL;
 process.env.REVO_QUEUE_PREFIX ??= 'revo-e2e';
+// The suite obliterates the insights queue under this prefix: never the real one (`revo`).
+if (!process.env.REVO_QUEUE_PREFIX.startsWith('revo-e2e')) {
+  throw new Error(
+    `REVO_QUEUE_PREFIX is ${process.env.REVO_QUEUE_PREFIX}: e2e clears its queues, so it must start with revo-e2e.`,
+  );
+}
 // The demo account is never free-tier limited under e2e, whatever the root .env says.
 process.env.REVO_OWNER_ACCOUNTS = 'northwind-labs';
 // Sign-in and GitHub API calls go to the mock, even when the root .env points at github.com.

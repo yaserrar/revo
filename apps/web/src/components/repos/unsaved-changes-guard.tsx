@@ -30,41 +30,53 @@ function guardedHref(event: MouseEvent): string | null {
   return url.pathname + url.search + url.hash;
 }
 
+/** Each mounted form's reset, so "Discard and leave" resets every dirty form on screen. */
+const discarders = new Map<string, () => void>();
+
 /** Forgets every unsaved form and its draft (the dialog's "Discard and leave"). */
 function discardAllForms() {
+  for (const discard of discarders.values()) discard();
   const { dirtyForms, formDrafts, setFormDirty, setFormDraft } = useUiStore.getState();
   for (const key of Object.keys(dirtyForms)) setFormDirty(key, false);
   for (const key of Object.keys(formDrafts)) setFormDraft(key, null);
 }
 
 /**
- * Keeps unsaved edits from being lost silently (spec F17). Mirrors the form's
- * dirty state into the UI store under `formKey`, asks the browser to confirm a
- * reload or tab close, holds back same-origin link clicks while any form is
- * dirty, and shows the "Discard unsaved changes?" dialog for every held-back
- * navigation (links here; tabs, the repo switcher and the command palette set
- * `pendingNavigation` themselves).
+ * Registers one form with the unsaved-changes guard (spec F17): mirrors its
+ * dirty state into the UI store under `formKey` (`settings:<repoId>`,
+ * `digest:<repoId>`) and lets the dialog reset it. Leaving the form keeps its
+ * draft (restored on return) but no longer counts as unsaved.
  */
-export function UnsavedChangesGuard({
-  formKey,
-  dirty,
-  onDiscard,
-}: {
-  formKey: string;
-  dirty: boolean;
-  /** Resets this form to its saved values. */
-  onDiscard: () => void;
-}) {
-  const router = useRouter();
+export function useUnsavedChanges(formKey: string, dirty: boolean, onDiscard: () => void) {
   const setFormDirty = useUiStore((s) => s.setFormDirty);
+  const discard = useRef(onDiscard);
+  useEffect(() => {
+    discard.current = onDiscard;
+  });
+  useEffect(() => setFormDirty(formKey, dirty), [formKey, dirty, setFormDirty]);
+  useEffect(() => {
+    discarders.set(formKey, () => discard.current());
+    return () => {
+      discarders.delete(formKey);
+      setFormDirty(formKey, false);
+    };
+  }, [formKey, setFormDirty]);
+}
+
+/**
+ * Keeps unsaved edits from being lost silently (spec F17), for every form
+ * registered with `useUnsavedChanges`. Render it once per page: it asks the
+ * browser to confirm a reload or tab close, holds back same-origin link clicks
+ * while any form is dirty, and shows the "Discard unsaved changes?" dialog for
+ * every held-back navigation (links here; tabs, the repo switcher and the
+ * command palette set `pendingNavigation` themselves).
+ */
+export function UnsavedChangesGuard() {
+  const router = useRouter();
   const pending = useUiStore((s) => s.pendingNavigation);
   const setPending = useUiStore((s) => s.setPendingNavigation);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => setFormDirty(formKey, dirty), [formKey, dirty, setFormDirty]);
-  // Leaving the form keeps its draft (restored on return) but no longer counts as unsaved.
-  useEffect(() => () => setFormDirty(formKey, false), [formKey, setFormDirty]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -91,7 +103,6 @@ export function UnsavedChangesGuard({
 
   const leave = () => {
     const navigate = pending;
-    onDiscard();
     discardAllForms();
     returnFocus.current = null;
     setPending(null);

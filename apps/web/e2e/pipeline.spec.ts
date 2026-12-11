@@ -10,17 +10,25 @@ import {
   TOTAL_BUGGY,
   TOTAL_FIXED,
 } from './support/pull-request';
-import { mock, MOCK_URL, startWorker, waitFor, type RunningWorker } from './support/services';
+import {
+  clearInsightsQueue,
+  mock,
+  MOCK_URL,
+  startWorker,
+  waitFor,
+  type RunningWorker,
+} from './support/services';
 
 /**
- * The whole product against the mock GitHub: install → PR reviewed (check,
- * summary comment, inline comments) → dashboard → feedback → settings change
+ * The whole product against the mock GitHub: install → custom check added →
+ * PR reviewed (check, summary comment with the custom check, inline comments) → dashboard → feedback → settings change
  * reflected by "Review again" → fix pushed (same comment, "→ 100") → $0 budget
  * (neutral "Monthly budget reached") → Claude failure (neutral "couldn't
  * review") → uninstall deletes everything.
  *
  * Needs the web app with REVIEW_DEBOUNCE_SECONDS=2 (playwright.config.ts starts
- * it so) and starts its own worker (fake engine, then a failing Claude API).
+ * it so) and starts its own worker (fake engine, then a failing Claude API),
+ * whose insights schedulers and jobs are removed at the end.
  */
 
 const installationId = 930_000_000 + randomInt(1, 9_999_999);
@@ -56,6 +64,8 @@ test.afterAll(async () => {
   await worker?.stop();
   // A failed run must not leave its installation behind (the dashboard tests count the seeded PRs).
   await fetch(`${MOCK_URL}/__mock/installations/${installationId}/uninstall`, { method: 'POST' });
+  // The worker upserts the insights schedulers on start: none may outlive the suite.
+  expect(await clearInsightsQueue()).toEqual({ schedulers: 0, jobs: 0 });
 });
 
 test.beforeEach(async ({ page }) => signIn(page));
@@ -147,8 +157,10 @@ test('marking a finding useful updates the precision rate', async ({ page }) => 
 test('changing the model and ignored files changes the next review', async ({ page }) => {
   await page.goto(`/repos/${repoId}/settings`);
   await page.getByText('Haiku 5.5', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'New pattern' }).fill('src/legacy/**');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  // The digest section below has its own "Add" (recipients): use the settings form's.
+  const settings = page.getByRole('form', { name: `Settings for ${fullName}` });
+  await settings.getByRole('textbox', { name: 'New pattern' }).fill('src/legacy/**');
+  await settings.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
 

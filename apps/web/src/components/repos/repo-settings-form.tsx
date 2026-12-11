@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Add, Lock, Minus } from 'iconsax-react';
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { toast } from 'sonner';
 import {
@@ -39,7 +39,8 @@ import type { RepoSettingsPageDto } from '~/types/repo';
 import { GlobEditor } from './glob-editor';
 import { ScoreBands } from './score-bands';
 import { thresholdHelp, thresholdValueText } from './threshold';
-import { UnsavedChangesGuard } from './unsaved-changes-guard';
+import { SettingsSection as Section } from './settings-section';
+import { useUnsavedChanges } from './unsaved-changes-guard';
 
 const INSTRUCTIONS_MAX = RepoSettingsSchema.shape.instructions.maxLength ?? 2000;
 const MAX_FINDINGS = RepoSettingsSchema.shape.maxFindings.maxValue ?? 10;
@@ -47,37 +48,6 @@ const MAX_FINDINGS = RepoSettingsSchema.shape.maxFindings.maxValue ?? 10;
 function toValues(s: RepoSettingsDto): RepoSettingsFormValues {
   const { repoId: _repoId, updatedAt: _updatedAt, ...values } = s;
   return values;
-}
-
-function Section({
-  id,
-  index,
-  title,
-  description,
-  children,
-}: {
-  id?: string;
-  index: string;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      id={id}
-      aria-labelledby={`${id ?? index}-title`}
-      className="grid scroll-mt-28 gap-5 border-t border-border py-9 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-12"
-    >
-      <div className="space-y-2">
-        <p className="eyebrow">{index}</p>
-        <h2 id={`${id ?? index}-title`} className="display text-3xl">
-          {title}
-        </h2>
-        <p className="text-sm text-pretty text-muted-foreground">{description}</p>
-      </div>
-      <div className="min-w-0">{children}</div>
-    </section>
-  );
 }
 
 function SwitchRow({
@@ -180,6 +150,7 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
     setFormDraft(draftKey, null);
     update.reset();
   };
+  useUnsavedChanges(draftKey, isDirty, discard);
 
   // Only the edited fields are sent, so a setting changed elsewhere meanwhile is not overwritten.
   const onSubmit = handleSubmit((submitted) => {
@@ -221,14 +192,7 @@ export function RepoSettingsForm({ page }: { page: RepoSettingsPageDto }) {
   const saveError = update.isError ? update.error.message.replace(/\.$/, '') : null;
 
   return (
-    <form
-      ref={formRef}
-      onSubmit={onSubmit}
-      noValidate
-      className="pb-36"
-      aria-label={`Settings for ${page.repo.fullName}`}
-    >
-      <UnsavedChangesGuard formKey={draftKey} dirty={isDirty} onDiscard={discard} />
+    <form ref={formRef} onSubmit={onSubmit} noValidate aria-label={`Settings for ${page.repo.fullName}`}>
       {page.canEdit ? null : (
         <p
           role="note"

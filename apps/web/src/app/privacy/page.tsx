@@ -53,11 +53,34 @@ export default async function PrivacyPage() {
         <p>Revo never stores whole files or whole repositories.</p>
       </LegalSection>
 
-      <LegalSection n="03" title="How long">
+      <LegalSection n="03" title="Code health and weekly digests">
+        <ul>
+          <li>
+            <strong>Scans.</strong> Once a night, and when someone presses &ldquo;Refresh now&rdquo;, Revo
+            clones the repository into a temporary folder on its own server to compute hotspots, ownership and
+            dependencies, and deletes the folder after each scan. The code never leaves the server and is
+            never sent to an AI model for this. Revo keeps only the results: file paths with commit and
+            complexity counts, the authors&rsquo; names and logins per folder, and the list of direct
+            dependencies.
+          </li>
+          <li>
+            <strong>Dependencies.</strong> Package names and versions, and nothing else, are sent to OSV.dev,
+            the npm registry and PyPI to look up known vulnerabilities and the latest versions.
+          </li>
+          <li>
+            <strong>Weekly digests.</strong> When a repo&rsquo;s maintainers turn the digest on, Revo sends
+            pull request titles, scores, file paths and counts to the email addresses or the Slack webhook
+            they chose. The webhook URL is stored encrypted. Every email has an unsubscribe link.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection n="04" title="How long">
         <p>
           Review data is kept while the GitHub App is installed on the account. Uninstalling the App deletes
-          that account&rsquo;s repositories, pull requests, reviews, findings, feedback, costs and saved API
-          key.
+          that account&rsquo;s repositories, pull requests, reviews, findings, feedback, costs, scan results,
+          digest settings and saved API key. Daily metric snapshots are kept for 400 days while the App is
+          installed.
         </p>
         <p>
           One thing stays after an uninstall: a usage counter for the free tier, so its monthly limits still
@@ -66,7 +89,7 @@ export default async function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection n="04" title="Who processes it">
+      <LegalSection n="05" title="Who processes it">
         <ul>
           <li>
             <strong>GitHub</strong>: sign-in, repository access, and where reviews are posted.
@@ -79,6 +102,13 @@ export default async function PrivacyPage() {
             <strong>Amazon Web Services (AWS)</strong>: hosts the server and the database.
           </li>
           <li>
+            <strong>OSV.dev, the npm registry and PyPI</strong>: receive package names and versions only, to
+            check dependencies.
+          </li>
+          <li>
+            <strong>Your email provider or Slack</strong>: deliver the weekly digests a repo turns on.
+          </li>
+          <li>
             <strong>PostHog</strong>: anonymous page analytics, without session recordings, page text or query
             strings.
           </li>
@@ -86,7 +116,7 @@ export default async function PrivacyPage() {
         <p>Nothing is sold or shared with anyone else.</p>
       </LegalSection>
 
-      <LegalSection n="05" title="Contact">
+      <LegalSection n="06" title="Contact">
         <ContactLine email={env.CONTACT_EMAIL} issuesUrl={`${SOURCE_URL}/issues`} />
       </LegalSection>
     </LegalPage>
