@@ -1,9 +1,10 @@
 'use client';
 
 import { useCommandState } from 'cmdk';
-import { Category2, Hierarchy, Setting2 } from 'iconsax-react';
+import { Category2, Code1, Hierarchy, Like1, Setting2, Timer1, type Icon } from 'iconsax-react';
 import { useEffect, useState } from 'react';
 import { repoPageHref } from '~/components/repo-page/repo-href';
+import { REPO_TAB_LABELS, type RepoTab } from '~/components/repo-page/tabs';
 import { ScoreBadge } from '~/components/revo/score-badge';
 import { CommandGroup, CommandItem } from '~/components/ui/command';
 import { usePullRequests } from '~/hooks/prs';
@@ -23,7 +24,7 @@ function useDebounced<T>(value: T, ms: number): T {
 /**
  * ⌘K groups for the dashboard: pull requests (searched on the server by
  * title or number; the latest ones when the box is empty) and repos (each
- * once, opening its page; with a search, also its pull requests and settings).
+ * once, opening its page; with a search, also its pull requests and its tabs).
  * Rendered inside the command list, so it mounts only while the menu is open.
  */
 export function CommandSearch() {
@@ -72,7 +73,15 @@ export function CommandSearch() {
   );
 }
 
-/** One repo (its 30-day average on the right) and, while searching, its two shortcuts. */
+/** The repo page tabs offered under a matching repo while searching (N4), in tab order. */
+const TAB_ACTIONS: { tab: Exclude<RepoTab, 'summary'>; icon: Icon }[] = [
+  { tab: 'quality', icon: Like1 },
+  { tab: 'health', icon: Code1 },
+  { tab: 'flow', icon: Timer1 },
+  { tab: 'settings', icon: Setting2 },
+];
+
+/** One repo (its 30-day average on the right) and, while searching, its pull requests and tabs. */
 function RepoItems({
   repo,
   withActions,
@@ -107,15 +116,18 @@ function RepoItems({
             <span className="min-w-0 flex-1 truncate">Pull requests</span>
             <span className="shrink-0 font-mono text-xs text-muted-foreground">{repo.name}</span>
           </CommandItem>
-          <CommandItem
-            value={`repo ${repo.fullName} settings`}
-            onSelect={() => onNavigate(repoPageHref(repo.id, { tab: 'settings' }))}
-            className="pl-8"
-          >
-            <Setting2 className="size-4" />
-            <span className="min-w-0 flex-1 truncate">Settings</span>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground">{repo.name}</span>
-          </CommandItem>
+          {TAB_ACTIONS.map(({ tab, icon: TabIcon }) => (
+            <CommandItem
+              key={tab}
+              value={`repo ${repo.fullName} ${REPO_TAB_LABELS[tab].toLowerCase()}`}
+              onSelect={() => onNavigate(repoPageHref(repo.id, { tab }))}
+              className="pl-8"
+            >
+              <TabIcon className="size-4" />
+              <span className="min-w-0 flex-1 truncate">{REPO_TAB_LABELS[tab]}</span>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{repo.name}</span>
+            </CommandItem>
+          ))}
         </>
       ) : null}
     </>

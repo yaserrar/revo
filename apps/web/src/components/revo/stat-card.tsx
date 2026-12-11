@@ -107,18 +107,23 @@ export function StatCard({
   );
 }
 
-/** "+4 vs last week" with an arrow, toned by whether up is good. */
+/**
+ * "+4 vs last week" with an arrow, toned by whether up is good. `format`
+ * writes the size of the change (money: `formatMoney`); the sign stays here.
+ */
 export function Delta({
   value,
   suffix = '',
   caption,
   upIsGood = true,
+  format = String,
   className,
 }: {
   value: number;
   suffix?: string;
   caption?: string;
   upIsGood?: boolean;
+  format?: (abs: number) => string;
   className?: string;
 }) {
   const good = value === 0 ? null : value > 0 === upIsGood;
@@ -131,7 +136,7 @@ export function Delta({
         )}
       >
         {value > 0 ? '↑' : value < 0 ? '↓' : '→'} {value > 0 ? '+' : value < 0 ? '−' : ''}
-        {Math.abs(value)}
+        {format(Math.abs(value))}
         {suffix}
       </span>
       {caption ? <span className="text-muted-foreground">{caption}</span> : null}

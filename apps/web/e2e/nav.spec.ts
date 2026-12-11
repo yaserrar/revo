@@ -64,10 +64,16 @@ test.describe('signed in as maya-chen (every repo)', () => {
     await page.goto(`/repos/${ids.storefront}`);
     await tab(page, 'Summary').focus();
     await page.keyboard.press('ArrowRight');
-    await expect(tab(page, 'Settings')).toBeFocused();
+    await expect(tab(page, 'Review quality')).toBeFocused();
     await expect(tab(page, 'Summary')).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveURL(new RegExp(`/repos/${ids.storefront}$`));
 
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\?tab=quality$/);
+    await expect(tab(page, 'Review quality')).toHaveAttribute('aria-selected', 'true');
+
+    await page.keyboard.press('End');
+    await expect(tab(page, 'Settings')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\?tab=settings$/);
     await expect(tab(page, 'Settings')).toHaveAttribute('aria-selected', 'true');
