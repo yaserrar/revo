@@ -63,7 +63,7 @@ Work is split into **Wave 1** (A + B) and **Wave 2** (C). Section 9 lists the wo
   in `packages/db/src/seed-guard.ts`. It is an **allowlist**: the database name must be `revo_rate`,
   `revo_test` or `revo_shots`, or equal `REVO_SEED_ALLOW` (for a newcomer's own fresh database; `README.md`
   says so, W1-Z). Anything else prints `Refusing to seed <name>: it is not a scratch database. If it holds
-  nothing you need, run again with REVO_SEED_ALLOW=<name>.` and exits 1. Unit tested in
+nothing you need, run again with REVO_SEED_ALLOW=<name>.` and exits 1. Unit tested in
   `packages/db/test/seed-guard.test.ts` with URL strings only (`revo_dev` refused, the three scratch names
   allowed, `REVO_SEED_ALLOW` match allowed, query strings, missing names, other names refused).
   `packages/db/prisma/seed/index.ts` calls it on its first lines, before `createPrismaClient()`.
@@ -147,7 +147,11 @@ New browser-safe module `packages/shared/src/windows.ts` (W1-0), exported from t
 export const INSIGHT_RANGES = ['7d', '30d', '90d'] as const;
 export type InsightRange = (typeof INSIGHT_RANGES)[number];
 export const RANGE_DAYS: Record<InsightRange, number> = { '7d': 7, '30d': 30, '90d': 90 };
-export const RANGE_LABELS: Record<InsightRange, string> = { '7d': '7 days', '30d': '30 days', '90d': '90 days' };
+export const RANGE_LABELS: Record<InsightRange, string> = {
+  '7d': '7 days',
+  '30d': '30 days',
+  '90d': '90 days',
+};
 
 export type ResolvedWindow = {
   range: InsightRange;
@@ -191,19 +195,19 @@ wave 2 rows): `METRICS: Record<MetricKey, { label: string; unit: string; definit
 uses `label` for headings, `unit` after numbers, `definition` for the one-line footnote or tooltip. The
 digest uses the same strings.
 
-| Key | Label | Unit | Definition (exact UI text) |
-| --- | --- | --- | --- |
-| `avgScore` | Average score | / 100 | Mean score of finished reviews in the window, one value per review. |
-| `prsReviewed` | PRs reviewed | PRs | Pull requests with at least one finished review in the window. |
-| `reviewRuns` | Review runs | runs | Finished reviews in the window. A PR reviewed after 3 pushes counts 3. |
-| `precision` | Precision | % voted useful | Useful votes ÷ (useful + wrong votes) in the window, from the dashboard and GitHub 👍/👎. |
-| `costPerPr` | Cost per PR | USD | Money spent in the window ÷ PRs reviewed in the window. |
-| `spentMonth` | Spent this month | USD | Money spent since the 1st of the month (UTC), against the monthly budget. |
-| `fixRate` (W2) | Fix rate | % fixed | Problems fixed by a later push ÷ problems Revo raised, for PRs reviewed in the window. Problems still open on open PRs count as raised, not fixed. |
-| `costPerMergedPr` (W2) | Cost per merged PR | USD | All money spent on PRs merged in the window that Revo reviewed ÷ the number of those PRs. |
-| `timeToFirstReview` (W2) | Time to first human review | hours | From PR opened to the first review by a person other than the author or a bot. |
-| `timeToMerge` (W2) | Time to merge | hours | From PR opened to merge, for PRs merged in the window. |
-| `stalePrs` (W2) | Stale PRs | PRs | Open, non-draft PRs with no activity on GitHub and no Revo review for 7 days or more. |
+| Key                      | Label                      | Unit           | Definition (exact UI text)                                                                                                                         |
+| ------------------------ | -------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `avgScore`               | Average score              | / 100          | Mean score of finished reviews in the window, one value per review.                                                                                |
+| `prsReviewed`            | PRs reviewed               | PRs            | Pull requests with at least one finished review in the window.                                                                                     |
+| `reviewRuns`             | Review runs                | runs           | Finished reviews in the window. A PR reviewed after 3 pushes counts 3.                                                                             |
+| `precision`              | Precision                  | % voted useful | Useful votes ÷ (useful + wrong votes) in the window, from the dashboard and GitHub 👍/👎.                                                          |
+| `costPerPr`              | Cost per PR                | USD            | Money spent in the window ÷ PRs reviewed in the window.                                                                                            |
+| `spentMonth`             | Spent this month           | USD            | Money spent since the 1st of the month (UTC), against the monthly budget.                                                                          |
+| `fixRate` (W2)           | Fix rate                   | % fixed        | Problems fixed by a later push ÷ problems Revo raised, for PRs reviewed in the window. Problems still open on open PRs count as raised, not fixed. |
+| `costPerMergedPr` (W2)   | Cost per merged PR         | USD            | All money spent on PRs merged in the window that Revo reviewed ÷ the number of those PRs.                                                          |
+| `timeToFirstReview` (W2) | Time to first human review | hours          | From PR opened to the first review by a person other than the author or a bot.                                                                     |
+| `timeToMerge` (W2)       | Time to merge              | hours          | From PR opened to merge, for PRs merged in the window.                                                                                             |
+| `stalePrs` (W2)          | Stale PRs                  | PRs            | Open, non-draft PRs with no activity on GitHub and no Revo review for 7 days or more.                                                              |
 
 `prsReviewed` and `avgScore` on `/repos`, the repo header and the wave 1 repo Summary use the fixed
 `resolveWindow('30d')` and are labelled `PRs reviewed · 30 days` and `Average score · 30 days` (W1-D
@@ -321,12 +325,12 @@ Owner: W1-A unless noted. Floating top nav unchanged; `isNavActive` already high
 - API `GET /api/repos/[id]` → `RepoPageDto` (new `apps/web/src/types/repo-page.ts`):
   ```ts
   type RepoPageDto = {
-    repo: RepoRowDto;               // same shape and numbers as GET /api/repos rows
+    repo: RepoRowDto; // same shape and numbers as GET /api/repos rows
     installation: InstallationDto;
     permission: RepoPermission;
-    canEdit: boolean;               // canEditRepoSettings(permission)
-    threshold: number;              // RepoSettings.threshold (default 70)
-    paidBy: string;                 // same text as the settings page meta
+    canEdit: boolean; // canEditRepoSettings(permission)
+    threshold: number; // RepoSettings.threshold (default 70)
+    paidBy: string; // same text as the settings page meta
   };
   ```
   Service `server/modules/repos/repo-page.service.ts` reuses `reposService.list([id], now)` for the row.
@@ -345,7 +349,7 @@ Owner: W1-A unless noted. Floating top nav unchanged; `isNavActive` already high
 ### N2. Breadcrumb with repo switcher
 
 - `components/layout/breadcrumb.tsx` (W1-0, shared, new): `Breadcrumb({ items: { label: ReactNode;
-  href?: string }[] })` → `<nav aria-label="Breadcrumb"><ol>` with `/` separators (`aria-hidden`),
+href?: string }[] })` → `<nav aria-label="Breadcrumb"><ol>` with `/` separators (`aria-hidden`),
   last item `aria-current="page"`, 13 px sans, links `text-ink-soft hover:text-foreground`, each link
   wrapped in the `hit-area` utility (F20).
 - Repo page: `Repos / northwind-labs / storefront ▾`. `Repos` → `/repos`; `northwind-labs` is plain
@@ -371,10 +375,10 @@ Owner: W1-A unless noted. Floating top nav unchanged; `isNavActive` already high
 ### N3. Tabs in the URL
 
 - `components/repo-page/tabs.ts`: `REPO_TABS = ['summary', 'quality', 'health', 'flow', 'settings'] as
-  const` (wave 1 uses `['summary', 'settings']`; wave 2 widens the tuple), labels `Summary`,
+const` (wave 1 uses `['summary', 'settings']`; wave 2 widens the tuple), labels `Summary`,
   `Review quality`, `Code health`, `Flow`, `Settings`.
 - State: `useQueryState('tab', parseAsStringLiteral(REPO_TABS).withDefault('summary').withOptions({
-  history: 'push', scroll: false }))`. `push` so Back returns to the previous tab; filters inside tabs
+history: 'push', scroll: false }))`. `push` so Back returns to the previous tab; filters inside tabs
   keep `replace`. Unknown values fall back to `summary`.
 - UI: `components/ui/tabs.tsx` `Tabs` + `TabsList variant="line"` with **`activationMode="manual"`**
   (Radix: arrow keys move focus between tabs, Enter or Space activates; `role="tablist"`), so arrowing
@@ -396,7 +400,7 @@ Owner: W1-A unless noted. Floating top nav unchanged; `isNavActive` already high
 
 - Group `Repos` lists **each repo once**: item value `repo ${fullName}`, label `fullName`, the
   `ScoreBadge` of the 30-day average on the right (`passed` undefined, sr text `Average score over 30
-  days: 84`), and selecting it goes to `/repos/<id>`.
+days: 84`), and selecting it goes to `/repos/<id>`.
 - Every palette navigation (`go …` items, PR items, repo items) goes through the unsaved-changes check
   (F17): `hasUnsavedChanges()` → `setPendingNavigation(() => router.push(href))` instead of navigating.
 - When the query is non-empty, each matching repo also offers two actions under it (indented, value
@@ -410,15 +414,15 @@ Owner: W1-A unless noted. Floating top nav unchanged; `isNavActive` already high
 Each repo name links to `/repos/<id>` (plus `?range=<current range>` on Overview and Trends, D1) with
 `text-foreground underline-offset-4 hover:underline` and a visible focus ring:
 
-| Place | File | Owner | Note |
-| --- | --- | --- | --- |
-| PR table repo column and the phone meta line | `components/prs/pr-table.tsx` | W1-C | Row is a whole-row link (`after:absolute after:inset-0`): the repo link gets `relative z-10`. |
-| PR page breadcrumb | `components/pr-detail/pr-header.tsx` | W1-C | See N2. |
-| Latest reviews (overview) | `components/overview/latest-reviews.tsx` | W1-B | Row is one `<Link>`: restructure to an `<li>` with a title link (with the `after:inset-0` overlay) and a separate repo link `relative z-10`. Needs `repoId` added to `ReviewFeedItemDto`. |
-| Trends "Score by repo" legend and "Most flagged files" | `components/trends/*` | W1-B | Needs `repoId` in `TrendsDto.topFiles`. |
-| Budget banner and the new blocked banner | `components/dashboard/*` | W1-E | Settings link goes to `?tab=settings#budget`. |
-| Repos table and phone cards | `components/repos/repos-view.tsx` | W1-D | The whole `RepoName` block is the link; the gear stays as a shortcut to `?tab=settings`. |
-| Command palette PR items | `components/command/command-search.tsx` | W1-A | Text only inside the item (an item is one action). |
+| Place                                                  | File                                     | Owner | Note                                                                                                                                                                                      |
+| ------------------------------------------------------ | ---------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR table repo column and the phone meta line           | `components/prs/pr-table.tsx`            | W1-C  | Row is a whole-row link (`after:absolute after:inset-0`): the repo link gets `relative z-10`.                                                                                             |
+| PR page breadcrumb                                     | `components/pr-detail/pr-header.tsx`     | W1-C  | See N2.                                                                                                                                                                                   |
+| Latest reviews (overview)                              | `components/overview/latest-reviews.tsx` | W1-B  | Row is one `<Link>`: restructure to an `<li>` with a title link (with the `after:inset-0` overlay) and a separate repo link `relative z-10`. Needs `repoId` added to `ReviewFeedItemDto`. |
+| Trends "Score by repo" legend and "Most flagged files" | `components/trends/*`                    | W1-B  | Needs `repoId` in `TrendsDto.topFiles`.                                                                                                                                                   |
+| Budget banner and the new blocked banner               | `components/dashboard/*`                 | W1-E  | Settings link goes to `?tab=settings#budget`.                                                                                                                                             |
+| Repos table and phone cards                            | `components/repos/repos-view.tsx`        | W1-D  | The whole `RepoName` block is the link; the gear stays as a shortcut to `?tab=settings`.                                                                                                  |
+| Command palette PR items                               | `components/command/command-search.tsx`  | W1-A  | Text only inside the item (an item is one action).                                                                                                                                        |
 
 Acceptance: e2e `nav.spec.ts` clicks the repo name in a PR row, in a latest-review row and in the repos
 table and lands on `/repos/<id>` each time; the row link still opens the PR when clicking elsewhere.
@@ -444,12 +448,12 @@ Each item: problem · evidence · change · files (owner) · acceptance.
   `components/revo/charts/index.ts`:
   - `ticks.ts`: `niceTicks(min, max, maxTicks = 5): number[]` (step from 1, 2, 2.5, 5 × 10ⁿ, evenly
     spaced, includes both ends of the nice domain); `scoreAxis(values, threshold): { domain: [number,
-    100]; ticks: number[] }` (floor from `scoreAxisFloor`, ticks every 10 or 20, always even). Unit tests
+100]; ticks: number[] }` (floor from `scoreAxisFloor`, ticks every 10 or 20, always even). Unit tests
     in `ticks.test.ts`.
   - `chart-frame.tsx`: `ChartFrame({ label, summary, table, height, children })`. Renders a `<figure>`:
     one focusable wrapper `<div tabIndex={0} role="group" aria-label={label} aria-describedby={summaryId}>`
     around the chart (visible focus ring, the **only** tab stop); a visible one-line `<p id={summaryId}
-    class="text-[13px] text-ink-soft">` summary under the chart (e.g. "Average 84 over 30 days, lowest 61
+class="text-[13px] text-ink-soft">` summary under the chart (e.g. "Average 84 over 30 days, lowest 61
     on Nov 17, 41 reviews"); and a visually hidden `<table class="sr-only">` built from
     `table: { caption: string; columns: { key: string; label: string }[]; rows: Record<string, string>[] }`.
     After render it sets `tabindex="-1"` on every `[tabindex]` inside the Recharts surface and passes
@@ -461,8 +465,8 @@ Each item: problem · evidence · change · files (owner) · acceptance.
     (`Tue Dec 9 · 80.7 · 3 reviews`, built from the same `table` row). Escape clears it. Mouse hover keeps
     working as today.
   - `time-series-chart.tsx`: `TimeSeriesChart({ data, series, yAxis, valueFormat, countLabel, lowCount
-    = 3, threshold, area, height })` where `data: Array<{ date: string } & Record<string, number |
-    null>>`, `series: { key: string; label: string; color?: string; countKey?: string; href?: string }[]`,
+= 3, threshold, area, height })` where `data: Array<{ date: string } & Record<string, number |
+null>>`, `series: { key: string; label: string; color?: string; countKey?: string; href?: string }[]`,
     `yAxis: 'score' | 'percent' | 'zero'`. Lines are `type="linear"`, `connectNulls={false}`, a dot on
     every non-null point (r 3; r 2 at 45% opacity when its count < `lowCount`), `isAnimationActive={false}`.
     `area` (single series only) fills under the line with `fillOpacity 0.08` and also breaks on nulls.
@@ -471,7 +475,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
     **W1-0** adds the optional `href` per item to `components/dashboard/chart-legend.tsx` (additive; W1-E
     owns that folder afterwards).
   - `bar-series-chart.tsx`: `BarSeriesChart({ data, bars, valueFormat, countKey, labels, threshold,
-    height })`. Domain always `[0, niceMax]` with `niceTicks`; optional value labels on top (`LabelList`);
+height })`. Domain always `[0, niceMax]` with `niceTicks`; optional value labels on top (`LabelList`);
     stacked bars via `stackId`. No animation.
   - `score-bars.tsx`: the hero bars (F3).
   - Keep `chartLine` and the other `chart-theme.tsx` exports unchanged (dev kit uses them); add
@@ -507,7 +511,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Problem / evidence:** `WeekBars` (`overview-view.tsx` ~L174-208) uses a truncated floor, no values,
   no tooltip, no dates (F S S M T W T), no threshold, no band colour.
 - **Change:** `ScoreBars({ buckets: { date: string; avgScore: number | null; reviews: number }[];
-  threshold: number | null; bucket: 'day' | 'week'; surface: 'raised' | 'card' })` in
+threshold: number | null; bucket: 'day' | 'week'; surface: 'raised' | 'card' })` in
   `components/revo/charts/score-bars.tsx` (W1-0). Bars from 0 to 100, value above each bar (`tabular`,
   13 px), x labels `Fri 5` (day) or `Nov 24` (week), a dashed threshold line labelled `Fails below 70`,
   bars below the threshold tinted `bad`, others `chart-1`; days with no review show a dashed baseline
@@ -529,31 +533,41 @@ Each item: problem · evidence · change · files (owner) · acceptance.
     number and its previous window for every delta.
   - Remove `TREND_TITLE` and the client `trendDirection` headline. The daily chart's title is factual:
     `Average score per day · 7 days`, with a sub-line from the server numbers: `Down 9 points vs the
-    previous 7 days (89 → 80)` / `Up 4 points …` / `About the same as the previous 7 days` (|Δ| < 1) /
+previous 7 days (89 → 80)` / `Up 4 points …` / `About the same as the previous 7 days` (|Δ| < 1) /
     `No reviews in the previous 7 days`. Hero card and chart use the same `score.current`,
     `score.previous`, so they cannot disagree.
   - `OverviewDto` becomes (replace the old fields; update all consumers and tests):
     ```ts
     type OverviewDto = {
-      range: InsightRange; window: { from: string; to: string; days: number; bucket: 'day' | 'week' };
+      range: InsightRange;
+      window: { from: string; to: string; days: number; bucket: 'day' | 'week' };
       repoCount: number;
       threshold: number | null;
-      score: { current: number | null; previous: number | null; reviews: number;
-               buckets: ScoreBucketDto[] /* hero bars */; days: ScoreBucketDto[] /* daily chart */ };
+      score: {
+        current: number | null;
+        previous: number | null;
+        reviews: number;
+        buckets: ScoreBucketDto[] /* hero bars */;
+        days: ScoreBucketDto[]; /* daily chart */
+      };
       prsReviewed: { current: number; previous: number; perDay: { date: string; value: number }[] };
       reviewRuns: { current: number; previous: number };
       precision: { useful: number; wrong: number; rate: number | null; previousRate: number | null };
-      costPerPr: { current: number | null; previous: number | null; perDay: { date: string; value: number | null }[] };
+      costPerPr: {
+        current: number | null;
+        previous: number | null;
+        perDay: { date: string; value: number | null }[];
+      };
       month: { monthStart: string; spentUsd: number; budgetUsd: number; perDay: number[] };
       budgetReached: BudgetDto[];
-      latestReviews: ReviewFeedItemDto[];   // + repoId, stale
+      latestReviews: ReviewFeedItemDto[]; // + repoId, stale
     };
     type ScoreBucketDto = { date: string; avgScore: number | null; reviews: number };
     ```
   - Tiles: hero `Average score · 7 days` (ScoreBars + `−9 vs the previous 7 days`), `PRs reviewed · 7
-    days` (sparkline caption `PRs reviewed per day`, sub-line `13 review runs`), `Precision · 7 days`
+days` (sparkline caption `PRs reviewed per day`, sub-line `13 review runs`), `Precision · 7 days`
     (`89%` same size, `voted useful · 24 of 27 votes`), `Spent · December` (meter vs budget), `Cost per PR
-    · 7 days` (sparkline of cost per PR per day, caption `Cost per PR per day`).
+· 7 days` (sparkline of cost per PR per day, caption `Cost per PR per day`).
   - Spend uses all accessible repos, and the budget sums the same set (fixes "spend from disabled repos
     against enabled budgets"): `budgetUsd` = sum of budgets of repos with spend or enabled.
 - **Acceptance:** with the seeded data, the hero delta and the chart sub-line show the same numbers; at
@@ -565,13 +579,13 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Problem:** Overview "Reviewed 7D: 8" vs Trends 7d "Reviews 13 / 7 PRs"; per-PR tile sparkline is total
   spend; precision % looks like a score.
 - **Change (W1-B):** use the glossary (D2) labels and units everywhere. Trends totals read `13 review
-  runs · 7 PRs reviewed · 9 findings · $1.20 · $0.17 per PR`. `costByDay[].reviews` counts done reviews
+runs · 7 PRs reviewed · 9 findings · $1.20 · $0.17 per PR`. `costByDay[].reviews` counts done reviews
   only (today it counts every status). Trends "Hot files" is renamed **Most flagged files** (the word
   "hot" is kept for wave 2 Hotspots only) and each row links to the repo page. Definitions appear as a
   `title`/tooltip on each tile label and in a "How these are counted" `<details>` at the bottom of
   Overview and Trends listing the glossary rows used on the page. Trends is the org-wide comparison and
   the repo page is the per-repo home: with `?repo=` selected, Trends shows a link `Open the storefront
-  page` → `/repos/<id>?range=<range>`.
+page` → `/repos/<id>?range=<range>`.
 - **Acceptance:** for the same calendar window, Overview `PRs reviewed · 7 days` equals Trends 7d
   `PRs reviewed` (integration test computes both from the same fixture).
 
@@ -603,7 +617,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
   - W1-A: palette PR items pass `passed`.
   - W1-D: settings section 04 slider label **"Fail the GitHub check below"**, value text `75`, helper
     `Any blocker also fails the check. Labels stay the same on every repo: 90+ good to merge, 70–89
-    needs a look, below 70 changes needed. Below 70 a passing PR can read "Changes needed" in amber.`
+needs a look, below 70 changes needed. Below 70 a passing PR can read "Changes needed" in amber.`
     (last sentence only while the threshold is below 70). The slider track shows the three label bands as a thin
     segmented bar under it (tokens `good-soft`, `warn-soft`, `bad-soft`) and the threshold as a marker.
 - **Acceptance:** `/prs?blockers=yes` shows a red ring and a fail mark on every row; PR #234 shows a red
@@ -641,16 +655,16 @@ Each item: problem · evidence · change · files (owner) · acceptance.
       (a queued review behind a busy worker, or retries with backoff, can pass 30 minutes and still
       finish) replaces the stalled panel.
     - `review-state.tsx`: stale → panel tone `warn`, h2 `This review seems stuck`, text `It started
-      <relative time> and has made no progress since <time>. It may have lost its job. Retry starts it
-      again.`, and a `Retry` button (= Review again, which the server allows for stale reviews). Nothing
+<relative time> and has made no progress since <time>. It may have lost its job. Retry starts it
+again.`, and a `Retry` button (= Review again, which the server allows for stale reviews). Nothing
       marks the review failed, so the copy never says Revo gave up. Queued/running copy
       becomes `Usually done within two minutes. This page updates when it finishes.` The panel is
       `role="status"` `aria-live="polite"`, and when the review finishes the page announces `Review
-      finished: score 72`.
+finished: score 72`.
     - **Keep the previous result visible:** when the latest review is queued/running/stale and an older
       done review exists, the page shows that done review's dial, breakdown and findings, with a banner
       above them: `Showing the previous review (7ad7f23, 2 days ago, score 72). A new review of 961875f is
-      in progress.` (or `…has stalled. Retry`). The history list marks both rows.
+in progress.` (or `…has stalled. Retry`). The history list marks both rows.
     - `run-details.tsx`: when the review has no tokens, no cost and no duration, collapse to one line
       (`No run details: this review was skipped (draft)` / `…has not run yet`) instead of a grid of zeros.
   - W1-B: latest reviews show `Stalled` chips.
@@ -668,7 +682,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Change (W1-A):**
   - `command-menu.tsx`: remember `document.activeElement` when `commandOpen` turns true; pass
     `onCloseAutoFocus={(e) => { e.preventDefault(); previous?.isConnected ? previous.focus() :
-    document.getElementById('content')?.focus(); }}` to the dialog content. `ui/command.tsx` gets an
+document.getElementById('content')?.focus(); }}` to the dialog content. `ui/command.tsx` gets an
     additive `contentProps` prop on `CommandDialog` forwarded to `DialogContent` (W1-A owns this edit).
     When an item navigates, focus moves to `#content` (main has `tabIndex={-1}`, added by W1-0 in `app-shell.tsx`) after navigation.
   - Height: `CommandList` `max-h-[min(60vh,32rem)]`; overlay covers the full viewport (scrollbar gutter).
@@ -716,7 +730,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 
 - **Change:** `generateMetadata` on `/prs/[id]` (W1-C): `#256 Persist cart · 66` (score omitted when
   none; uses `pullRequestsService.detail` with the session's repo ids; on 404 → `Pull request not
-  found`); `/repos/[id]` (W1-A): `northwind-labs/storefront`, client adds the tab. Root template adds
+found`); `/repos/[id]` (W1-A): `northwind-labs/storefront`, client adds the tab. Root template adds
   ` · Revo`. Root 404: `Page not found`.
 - **Acceptance:** `document.title` differs between two PRs.
 
@@ -724,8 +738,8 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 
 - **Change:**
   - W1-E: `app/(app)/not-found.tsx` inside the shell: h1 `Page not found` (`.display`), text `This page
-    does not exist, or you do not have access to it.`, buttons `Back to the overview` and `Pull
-    requests`. Root `app/not-found.tsx` gets the same h1 (today a styled span).
+does not exist, or you do not have access to it.`, buttons `Back to the overview` and `Pull
+requests`. Root `app/not-found.tsx` gets the same h1 (today a styled span).
   - W1-C: `app/(app)/prs/[id]/page.tsx` server-checks the PR (`pullRequestsService.detail` or a light
     `exists` query scoped by repo ids) and calls `notFound()` before rendering the client view; the
     client "Pull request not found" `ErrorState` stays as a fallback and gains a `Back to pull requests`
@@ -746,17 +760,20 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Problem:** with free reviews used up, Overview, PRs and Trends show nothing; charts just go flat.
 - **Change (W1-E):** `GET /api/status` → `AppStatusDto`:
   ```ts
-  type AppStatusDto = { blocked: Array<
-    | { kind: 'free_limit'; accountLogin: string; resetsAt: string; canEdit: boolean }
-    | { kind: 'free_paused'; canEdit: boolean }
-    | { kind: 'budget'; repos: { id: string; fullName: string; spentUsd: number; budgetUsd: number }[] }
-    | { kind: 'suspended'; accountLogin: string }> };
+  type AppStatusDto = {
+    blocked: Array<
+      | { kind: 'free_limit'; accountLogin: string; resetsAt: string; canEdit: boolean }
+      | { kind: 'free_paused'; canEdit: boolean }
+      | { kind: 'budget'; repos: { id: string; fullName: string; spentUsd: number; budgetUsd: number }[] }
+      | { kind: 'suspended'; accountLogin: string }
+    >;
+  };
   ```
   computed from `accountAccess`, `freeTierState`, `budgetFor` and `suspendedAt` over accessible repos.
   `components/dashboard/reviews-blocked-banner.tsx` renders one calm `Alert` (warn tone) under the nav on
   every `(app)` page through a new optional `banner` prop on `AppShell` (W1-0 adds the prop; W1-E renders
   `<ReviewsBlockedBanner/>` from `app/(app)/layout.tsx`): `Free reviews for northwind-labs are used up
-  until January 1, 2027. New pull requests are not reviewed.` + `Add an API key` (→ `/repos#ai-access`)
+until January 1, 2027. New pull requests are not reviewed.` + `Add an API key` (→ `/repos#ai-access`)
   when `canEdit`; budget: `storefront reached its monthly budget ($20.00).` + `Raise the budget` (→
   `?tab=settings#budget`). Dismissible per session (`sessionStorage`). Overview drops its own (W1-B removes it from `overview-view.tsx`)
   `BudgetBanner` (the global one covers it); `/repos` keeps the per-repo one. Charts annotate blocked
@@ -764,7 +781,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Acceptance:**
   - e2e (`a11y.spec.ts`, revo_rate; northwind-labs is an owner account under Playwright, section 0, so
     its free tier never blocks): set storefront's budget to `$0` through `PATCH
-    /api/repos/<id>/settings` as maya-chen, assert the budget banner on /overview, /prs, /trends and a repo
+/api/repos/<id>/settings` as maya-chen, assert the budget banner on /overview, /prs, /trends and a repo
     page, then restore the old budget (also in `afterAll`).
   - Integration (`server/modules/status/status.integration.test.ts`, revo_test, own rows):
     `free_limit` (non-owner account with `FREE_REVIEWS_PER_MONTH` ledger rows this month), `free_paused`
@@ -779,7 +796,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
   or a responsive class prop added by W1-0 as `responsiveSize?: { base, sm }`). `ScoreBreakdown` gets a
   `compact` mode: the equation row with inline severity chips (`1 blocker −30`), and the Severity /
   Count / Points table inside a `<details>` "Show the table". Panel title stays `Every point lost has a
-  reason` (e2e). Review history and run details stay in the sticky aside.
+reason` (e2e). Review history and run details stay in the sticky aside.
 - **Acceptance:** at 1280×800 the first finding `article` has `getBoundingClientRect().top < 800`.
 
 ### F17. Settings: unsaved-changes guard (medium)
@@ -813,7 +830,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
   - Reset bug: `useEffect` resets the form only when `!formState.isDirty` (or right after a save);
     `useUpdateRepoSettings` stops invalidating the settings key it just wrote.
   - Save errors show inside the bar (`role="alert"`, `Could not save: <message>. Your changes are still
-    here.`) as well as the toast; `⌘S`/`Ctrl+S` submits while dirty.
+here.`) as well as the toast; `⌘S`/`Ctrl+S` submits while dirty.
   - Custom instructions placeholder (low): `Example: We use Zod for all input validation.` in
     `muted-foreground` italic, and the left column no longer repeats it.
 - **Acceptance:** e2e: toggle a switch, click "Trends" in the nav → dialog; `Keep editing` keeps the
@@ -824,7 +841,7 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 ### F18. Dark-mode hero card (low, listed by the user)
 
 - **Change (W1-0):** `StatCard emphasis` in dark theme becomes a raised dark surface: `dark:bg-card
-  dark:shadow-elevated dark:border-accent-brand/50 dark:text-foreground` (light stays ink-on-paper);
+dark:shadow-elevated dark:border-accent-brand/50 dark:text-foreground` (light stays ink-on-paper);
   `ScoreBars` reads `surface` to pick bar colours. Selected review-history row in dark (W1-C) uses the
   same treatment. Card surface contrast in dark: `--card` one step lighter than `--background` (token
   tweak, logged).
@@ -874,31 +891,31 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 - **Change (W1-C, `review-history.tsx`, `pr-detail-view.tsx`):** the left block gets `min-w-0`, the
   status pill wraps below on narrow widths, `Latest` is a small sentence-case chip that never overlaps.
   When `?review=` points to an older review, a banner above the dial: `You are viewing the review of
-  b8489e5 (Dec 3, score 54). The latest review scored 70.` with `Show the latest` (clears the param).
+b8489e5 (Dec 3, score 54). The latest review scored 70.` with `Show the latest` (clears the param).
   Header chips (`Open`, `Check failed`) are labelled `Now:` to separate them from the viewed review.
 - **Acceptance:** e2e opens an older review and sees the banner; screenshot of the draft PR history row
   shows the full `Latest` text.
 
 ### F23. Cheap low-severity items
 
-| Item | Change | Owner |
-| --- | --- | --- |
-| Score sort | First click on Score sorts lowest first (`dir=asc`). | W1-C |
-| Column widths shift | Fixed `table-fixed` widths per column on the PR table. | W1-C |
-| Draft shown twice | One `Draft` chip; state chip omitted when draft. | W1-C |
-| Code excerpt cut off | `CodeSnippet` scroll region gets `overflow-fade` (W1-0). | W1-0 |
-| Mobile nav sheet focus | First focus on the first nav link, not the theme toggle. | W1-E |
-| Skip link on public pages | Landing header, sign-in, privacy, terms get the skip link. | W1-E |
-| Raw HTTP status in errors | `ErrorState` maps `ApiError` 5xx to `Something went wrong on our side. Try again in a moment.` and shows the code only in small text. | W1-E |
-| Page loading body empty | `PageHeaderSkeleton` (W1-0, exported from `layout/page-header.tsx`) used by: `overview/loading.tsx` and `trends/loading.tsx` (W1-B; static segments); `/prs` list (`prs/page.tsx` wraps its view in `<Suspense fallback>`, W1-C) and `/repos` list (`repos/page.tsx`, W1-D). Never a `loading.tsx` above `prs/[id]` or `repos/[id]` (F14). | W1-0, W1-B, W1-C, W1-D |
-| Zero buckets on Trends | Category bars with value 0 render as a 1 px baseline with `0` in the tooltip; categories with no findings in the whole window are dropped from the legend. | W1-B |
-| Tooltip stays after focus moves | Nav tooltips close on blur (`disableHoverableContent`, controlled close on focus out). | W1-E |
-| Header contrast over dark content | `--glass` gets more opacity in light theme (token). | W1-0 |
-| Input/switch boundaries low contrast (light) | `--input` darker one step (≥ 3:1 against card). | W1-0 |
-| Repos table numbers packed | PRs reviewed and Avg score get their own right-aligned columns with gap and units. | W1-D |
-| Latest reviews on phones | Two-line rows, metadata wraps instead of cutting. | W1-B |
-| AI-access card secondary action looks like text | Outline button. | W1-D |
-| `#number` search exact only | Out of scope (low, not cheap). | — |
+| Item                                            | Change                                                                                                                                                                                                                                                                                                                                     | Owner                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Score sort                                      | First click on Score sorts lowest first (`dir=asc`).                                                                                                                                                                                                                                                                                       | W1-C                   |
+| Column widths shift                             | Fixed `table-fixed` widths per column on the PR table.                                                                                                                                                                                                                                                                                     | W1-C                   |
+| Draft shown twice                               | One `Draft` chip; state chip omitted when draft.                                                                                                                                                                                                                                                                                           | W1-C                   |
+| Code excerpt cut off                            | `CodeSnippet` scroll region gets `overflow-fade` (W1-0).                                                                                                                                                                                                                                                                                   | W1-0                   |
+| Mobile nav sheet focus                          | First focus on the first nav link, not the theme toggle.                                                                                                                                                                                                                                                                                   | W1-E                   |
+| Skip link on public pages                       | Landing header, sign-in, privacy, terms get the skip link.                                                                                                                                                                                                                                                                                 | W1-E                   |
+| Raw HTTP status in errors                       | `ErrorState` maps `ApiError` 5xx to `Something went wrong on our side. Try again in a moment.` and shows the code only in small text.                                                                                                                                                                                                      | W1-E                   |
+| Page loading body empty                         | `PageHeaderSkeleton` (W1-0, exported from `layout/page-header.tsx`) used by: `overview/loading.tsx` and `trends/loading.tsx` (W1-B; static segments); `/prs` list (`prs/page.tsx` wraps its view in `<Suspense fallback>`, W1-C) and `/repos` list (`repos/page.tsx`, W1-D). Never a `loading.tsx` above `prs/[id]` or `repos/[id]` (F14). | W1-0, W1-B, W1-C, W1-D |
+| Zero buckets on Trends                          | Category bars with value 0 render as a 1 px baseline with `0` in the tooltip; categories with no findings in the whole window are dropped from the legend.                                                                                                                                                                                 | W1-B                   |
+| Tooltip stays after focus moves                 | Nav tooltips close on blur (`disableHoverableContent`, controlled close on focus out).                                                                                                                                                                                                                                                     | W1-E                   |
+| Header contrast over dark content               | `--glass` gets more opacity in light theme (token).                                                                                                                                                                                                                                                                                        | W1-0                   |
+| Input/switch boundaries low contrast (light)    | `--input` darker one step (≥ 3:1 against card).                                                                                                                                                                                                                                                                                            | W1-0                   |
+| Repos table numbers packed                      | PRs reviewed and Avg score get their own right-aligned columns with gap and units.                                                                                                                                                                                                                                                         | W1-D                   |
+| Latest reviews on phones                        | Two-line rows, metadata wraps instead of cutting.                                                                                                                                                                                                                                                                                          | W1-B                   |
+| AI-access card secondary action looks like text | Outline button.                                                                                                                                                                                                                                                                                                                            | W1-D                   |
+| `#number` search exact only                     | Out of scope (low, not cheap).                                                                                                                                                                                                                                                                                                             | —                      |
 
 ---
 
@@ -906,13 +923,13 @@ Each item: problem · evidence · change · files (owner) · acceptance.
 
 ### 4.0 Where everything lives
 
-| Tab (`?tab=`) | Contents | Window (`?range=`) |
-| --- | --- | --- |
-| Summary (`summary`) | Impact hero (equation), 4 tiles with snapshot sparklines, "Needs attention" list (stale PRs, vulnerable packages, top hotspot, rules to check, failed checks), latest reviews, link `Compare with other repos on Trends` (`/trends?repo=<id>&range=<range>`) | yes |
-| Review quality (`quality`) | Impact detail + "Caught and fixed" list, precision over time, What Revo learned (rules), Custom checks | yes (rules/checks lists are not windowed) |
-| Code health (`health`) | Hotspots, Ownership, Dependencies, "Refresh now" | no (last 90 days of history; scan date shown) |
-| Flow (`flow`) | Time to first review and to merge, PR size histogram, PRs per week, stale PRs | yes |
-| Settings (`settings`) | Existing sections 01–07 + 08 Weekly digest + 09 Rules and checks (two lines: `Rules Revo learned from feedback and your custom checks are on Review quality.` with links `Rules` → `?tab=quality#rules`, `Custom checks` → `?tab=quality#checks`; W2-G, no data fetch) | no |
+| Tab (`?tab=`)              | Contents                                                                                                                                                                                                                                                               | Window (`?range=`)                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Summary (`summary`)        | Impact hero (equation), 4 tiles with snapshot sparklines, "Needs attention" list (stale PRs, vulnerable packages, top hotspot, rules to check, failed checks), latest reviews, link `Compare with other repos on Trends` (`/trends?repo=<id>&range=<range>`)           | yes                                           |
+| Review quality (`quality`) | Impact detail + "Caught and fixed" list, precision over time, What Revo learned (rules), Custom checks                                                                                                                                                                 | yes (rules/checks lists are not windowed)     |
+| Code health (`health`)     | Hotspots, Ownership, Dependencies, "Refresh now"                                                                                                                                                                                                                       | no (last 90 days of history; scan date shown) |
+| Flow (`flow`)              | Time to first review and to merge, PR size histogram, PRs per week, stale PRs                                                                                                                                                                                          | yes                                           |
+| Settings (`settings`)      | Existing sections 01–07 + 08 Weekly digest + 09 Rules and checks (two lines: `Rules Revo learned from feedback and your custom checks are on Review quality.` with links `Rules` → `?tab=quality#rules`, `Custom checks` → `?tab=quality#checks`; W2-G, no data fetch) | no                                            |
 
 **Metrics core.** Every per-repo number is computed by one set of functions in
 `packages/db/src/insights/` (new, exported as subpath `@revo/db/insights`, W2-0). The web services,
@@ -927,13 +944,13 @@ works at 390 px (cards) and has a "Show more" when longer than 10.
 **Needs attention** (Summary; `attention(db, repoId, w, now)`, windowed items follow `?range`). Each item
 is one line with a link; items with a zero count are not shown:
 
-| Item | Text | Link |
-| --- | --- | --- |
-| Stale PRs (not windowed: "now") | `3 stale PRs` | `?tab=flow#stale` |
-| Vulnerable packages (last scan) | `3 vulnerable packages` | `?tab=health#dependencies` |
-| Top hotspot (last scan) | `Hotspot: src/lib/cart.ts · 24 commits` | `?tab=health#hotspots` |
-| Noisy rules | `1 rule hides a lot of findings` | `?tab=quality#rules` |
-| Failed checks (window) | `2 failed custom checks · 30 days` | `?tab=quality#checks` |
+| Item                            | Text                                    | Link                       |
+| ------------------------------- | --------------------------------------- | -------------------------- |
+| Stale PRs (not windowed: "now") | `3 stale PRs`                           | `?tab=flow#stale`          |
+| Vulnerable packages (last scan) | `3 vulnerable packages`                 | `?tab=health#dependencies` |
+| Top hotspot (last scan)         | `Hotspot: src/lib/cart.ts · 24 commits` | `?tab=health#hotspots`     |
+| Noisy rules                     | `1 rule hides a lot of findings`        | `?tab=quality#rules`       |
+| Failed checks (window)          | `2 failed custom checks · 30 days`      | `?tab=quality#checks`      |
 
 Empty: `Nothing needs attention. No stale PRs, no known vulnerabilities, no noisy rules.`
 
@@ -965,8 +982,8 @@ Empty: `Nothing needs attention. No stale PRs, no known vulnerabilities, no nois
 - Summary hero (`StatCard emphasis`): an equation in the score's style, display numerals:
   `48 raised · 31 fixed · 9 dismissed · 8 open`, then `65% fixed · 31 of 48` and the footnote
   `Fixed means a later push removed the problem Revo pointed out. Dismissed means someone voted Wrong or
-  resolved the thread. Open problems on open PRs may still be fixed. Precision (votes) is a different
-  number.` Each count links to the Review quality tab, anchored to its list (`#fixed`, `#dismissed`,
+resolved the thread. Open problems on open PRs may still be fixed. Precision (votes) is a different
+number.` Each count links to the Review quality tab, anchored to its list (`#fixed`, `#dismissed`,
   `#open`).
 - Review quality → "Caught and fixed" (`id="fixed"`): compact finding cards (severity rail, title,
   `file:line` mono, `Fixed in a1b2c3d · 2 days later`, PR `#256 Persist cart` link to
@@ -974,7 +991,7 @@ Empty: `Nothing needs attention. No stale PRs, no known vulnerabilities, no nois
   `Show more`. Lists for dismissed and open are collapsed `<details>` with the same cards.
 - Tiles row on Summary: `Cost per merged PR` (`$0.42 · 11 merged PRs`).
 - Empty: `No reviews in the last ${RANGE_LABELS[range]}. Revo counts problems once it reviews a pull
-  request here.` (built from `RANGE_LABELS`, never a hard-coded window).
+request here.` (built from `RANGE_LABELS`, never a hard-coded window).
 
 **Acceptance:** with the seed, storefront 30d shows an equation whose parts add up; integration test in
 `packages/db/test/insights.test.ts` builds a PR with 3 done reviews: problem A raised in review 1, carried
@@ -1032,21 +1049,21 @@ a `dismissed` row and a later `fixed` row counts as fixed.
   `M 51–250`, `L 251–1,000`, `XL > 1,000` lines, plus `unknown` (null sizes, shown as a note, not a bar).
 - PRs per bucket (day for 7d, ISO week otherwise): opened and merged counts.
 - Stale PRs: open, not draft, `greatest(coalesce(githubUpdatedAt, openedAt), coalesce(lastReviewedAt,
-  openedAt)) < now - STALE_PR_DAYS`, oldest activity first, ≤ 50. Never uses `PullRequest.updatedAt`.
+openedAt)) < now - STALE_PR_DAYS`, oldest activity first, ≤ 50. Never uses `PullRequest.updatedAt`.
 
 **UI (Flow tab)**
 
 - Two figures as text, no lines: `First human review · 2 h median · 9 h for the slowest 10% · 14 PRs`
   and `Merge · 1.5 d median · 4.2 d for the slowest 10% · 11 PRs`; when n < 5 the P90 is replaced by
   `Not enough PRs for a P90`. The `waiting` count always shows after the first figure (`· 4 waiting for a
-  first review`). With n = 0: `No PRs got a human review in the last 7 days · 4 waiting` and `No PRs merged
-  in the last 7 days` (window text from `RANGE_LABELS`). Help line: `First reviews are read from GitHub
-  when Revo reviews a PR and once a night, so they can be up to a day late.`
+first review`). With n = 0: `No PRs got a human review in the last 7 days · 4 waiting` and `No PRs merged
+in the last 7 days` (window text from `RANGE_LABELS`). Help line: `First reviews are read from GitHub
+when Revo reviews a PR and once a night, so they can be up to a day late.`
 - Size histogram: `BarSeriesChart` from 0, bucket labels `XS ≤10`, value labels, tooltip `n PRs`.
 - PRs per week: grouped bars opened/merged from 0, legend.
 - Stale PRs list (actionable): title link `/prs/<id>`, `#n`, author, `idle 12 days`, last review score
   (`ScoreBadge passed`), `Open on GitHub` icon link. Empty: `No stale pull requests. Every open PR moved
-  in the last 7 days.`
+in the last 7 days.`
 - Summary "Needs attention" shows `3 stale PRs` linking to `?tab=flow#stale`.
 
 **Acceptance:** unit test for bucketing and percentiles (`packages/db/test/insights.test.ts`); stale
@@ -1061,19 +1078,41 @@ review kept, `refreshPr` writes `githubUpdatedAt` and never `state`); webhook te
 **Clone** (`apps/worker/src/scan/checkout.ts`, W2-C), an injected dependency `RepoCheckout`:
 
 ```ts
-export type CheckoutResult = { dir: string; headSha: string; defaultBranch: string; cleanup: () => Promise<void> };
-export type RepoCheckout = (input: { repoFullName: string; installationGithubId: number; repoGithubId: number;
-  since: Date; signal: AbortSignal }) => Promise<CheckoutResult>;
-export function createGitCheckout(deps: { github: GithubApp; apiUrl: string; maxRepoMb: number; timeoutMs: number; log: Logger;
-  /** SCAN_FIXTURE_DIR: copy this local repo instead of cloning (tests only). */ fixtureDir?: string }): RepoCheckout;
-export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string; npmRegistryUrl: string; pypiUrl: string };
+export type CheckoutResult = {
+  dir: string;
+  headSha: string;
+  defaultBranch: string;
+  cleanup: () => Promise<void>;
+};
+export type RepoCheckout = (input: {
+  repoFullName: string;
+  installationGithubId: number;
+  repoGithubId: number;
+  since: Date;
+  signal: AbortSignal;
+}) => Promise<CheckoutResult>;
+export function createGitCheckout(deps: {
+  github: GithubApp;
+  apiUrl: string;
+  maxRepoMb: number;
+  timeoutMs: number;
+  log: Logger;
+  /** SCAN_FIXTURE_DIR: copy this local repo instead of cloning (tests only). */ fixtureDir?: string;
+}): RepoCheckout;
+export type ScanEnv = {
+  maxRepoMb: number;
+  timeoutMs: number;
+  osvApiUrl: string;
+  npmRegistryUrl: string;
+  pypiUrl: string;
+};
 ```
 
 - Size gate first: `getRepository(octokit, ref)` (new, `packages/github/src/repos.ts`, W2-0:
   `GET /repos/{o}/{r}` → `{ id, fullName, size /* KB */, defaultBranch, private }`); larger than
   `SCAN_MAX_REPO_MB` (default 300) → scan `failed` with `This repo is larger than 300 MB, so Revo does not
-  scan it.` The mock serves `GET /repos/:owner/:repo` (W2-DE, `routes/app.ts`): `{ id, full_name, size:
-  2048, default_branch: 'main', private: true }` for every known repo, 404 otherwise.
+scan it.` The mock serves `GET /repos/:owner/:repo` (W2-DE, `routes/app.ts`): `{ id, full_name, size:
+2048, default_branch: 'main', private: true }` for every known repo, 404 otherwise.
 - **Test override `SCAN_FIXTURE_DIR`** (worker env, honoured like the other test overrides: outside
   production, or with `REVO_TEST_MODE=1`): when set, `createGitCheckout` copies that local repository
   (`git clone --no-local <dir>` into the temp dir, same flags) instead of cloning from GitHub, still after
@@ -1082,7 +1121,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   pipeline e2e worker) sets it, so a scan job on a seeded repo never flips the seeded `RepoScan` rows to
   `failed`.
 - Token: new `GithubApp.installationToken(installationId, { repositoryIds: [id], permissions: { contents:
-  'read' } })` in `packages/github/src/client.ts` (`app.octokit.auth({ type: 'installation', … })`),
+'read' } })` in `packages/github/src/client.ts` (`app.octokit.auth({ type: 'installation', … })`),
   returning `{ token, expiresAt }`. Interface change: update every `GithubApp` test double.
 - Command (via `execFile('git', args, { env, timeout })`, never a shell):
   `git clone --no-tags --single-branch --no-recurse-submodules --shallow-since=<ISO since> <url> <tmp>/repo`
@@ -1094,7 +1133,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   `GIT_CONFIG_VALUE_0=Authorization: Basic <base64('x-access-token:' + token)>`.
 - Never execute repo code: env `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`, `HOME=<tmp>/home`,
   `GIT_LFS_SKIP_SMUDGE=1`, plus `-c core.hooksPath=/dev/null -c core.fsmonitor=false
-  -c protocol.file.allow=never -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false`.
+-c protocol.file.allow=never -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false`.
   Files are only read as text with `lstat` (symlinks skipped), ≤ 512 KB each, ≤ 20,000 files.
 - Temp dir from `fs.mkdtemp(join(os.tmpdir(), 'revo-scan-'))`; `cleanup()` = `rm -rf` in `finally`, also
   on timeout and abort. Timeouts: clone `SCAN_TIMEOUT_MS` (default 120 s), each later git command 60 s.
@@ -1108,7 +1147,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
 **Analysis** (`apps/worker/src/scan/history.ts`, `complexity.ts`, `hotspots.ts`; pure, unit tested):
 
 - History: `git log --since=<90 days> --no-merges --no-renames --numstat --max-count=10000
-  --format=%x1e%H%x1f%aN%x1f%aE%x1f%aI` → per file: commits, lines added + deleted, authors, last date.
+--format=%x1e%H%x1f%aN%x1f%aE%x1f%aI` → per file: commits, lines added + deleted, authors, last date.
   `truncated = true` when 10,000 commits were reached.
 - **Shallow boundary:** in a shallow clone the boundary commits have no parents, so `git log --numstat`
   reports every file in the tree as added by them. That would give every file one extra commit and its
@@ -1117,14 +1156,14 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   log entirely (they count for nothing: no commit, no lines, no author). The scan job passes
   `since = now − 97 days` to `RepoCheckout` (90 + 7), so the dropped boundary commits usually fall outside
   the 90-day `git log --since` window anyway. The `--depth 1` retry yields only a boundary commit, so history is empty (the UI says `No
-  source files changed in the last 90 days.`). `parseHistory(log, shallowHashes)` is pure; its unit test
+source files changed in the last 90 days.`). `parseHistory(log, shallowHashes)` is pure; its unit test
   uses a shallow fixture and asserts the boundary commit contributes nothing.
 - Files considered: text files at HEAD that `languageForPath` recognises, not matched by
   `BUILT_IN_IGNORE_GLOBS` or the repo's `ignoreGlobs`, not `looksGenerated`/`looksMinified`/`looksBinary`
   (from `@revo/review`).
 - Complexity (language agnostic): detect the indent unit (most common positive difference between
   consecutive indents, 2 if none); for each non-blank, non-comment-looking line add `min(indent / unit,
-  10)`; add 2 for each branching token matched as a whole word or operator:
+10)`; add 2 for each branching token matched as a whole word or operator:
   `if else elif for while case catch except when match switch && || ?? ?` (a `?` only when followed by a
   space). `complexity = round(total / 10, 1)`.
 - Hotspot score: percentile rank of churn (commits, ties by lines) × percentile rank of complexity, 0–1.
@@ -1146,7 +1185,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   never colour alone). Top 20 with `Show more`.
 - Footer: `Last scanned 3 hours ago at a1b2c3d (main) · 90 days of history · 812 commits`.
 - Empty: `No source files changed in the last 90 days.` Not scanned yet: `Revo has not scanned this repo
-  yet. Scans run every night.` + `Refresh now` (maintain+). Failed: the stored error and `Try again`.
+yet. Scans run every night.` + `Refresh now` (maintain+). Failed: the stored error and `Try again`.
 - Scan in progress (status `queued` or `running`) **with** earlier data: a row `Scanning since 03:02…`
   (`Waiting for the worker…` when queued) above the previous data, which is dimmed (`opacity-60`,
   `aria-busy="true"`). Without earlier data: the skeleton plus the same row.
@@ -1173,7 +1212,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   per login `reviews given` (PRs opened in the last 30 days where the login is in `humanReviewers`) and
   `reviews received` (PRs authored in the last 30 days with at least one human reviewer). **Fixed 30-day
   window** (Code health is not windowed): computed by `reviewBalance(db, repoId, resolveWindow('30d',
-  now))` in the metrics core and returned by `GET /api/repos/[id]/health` as `reviewBalance`. Phrase above
+now))` in the metrics core and returned by `GET /api/repos/[id]/health` as `reviewBalance`. Phrase above
   the table: `Who reviews whom in the last 30 days. Not a performance measure.`
 - Empty: `No commits in the last 90 days.`
 
@@ -1211,9 +1250,9 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
     reviews sync (4.2).
   - `Refresh now` (Code health header, maintain+; Summary shows `Sparklines as of Dec 10, 03:00 UTC` under
     the tiles, wording that makes clear the tile numbers themselves are live): `POST
-    /api/repos/[id]/refresh` → 202 `{ queued: { kind: 'snapshot' | 'scan'; jobId: string }[] }`. Rate
+/api/repos/[id]/refresh` → 202 `{ queued: { kind: 'snapshot' | 'scan'; jobId: string }[] }`. Rate
     limit **per user and repo**: the handler calls ``assertRateLimit(`repoRefresh:${user.id}:${params.id}`,
-    RATE_LIMITS.repoRefresh.max, RATE_LIMITS.repoRefresh.windowMs)`` itself (the `route()` `rateLimit`
+RATE_LIMITS.repoRefresh.max, RATE_LIMITS.repoRefresh.windowMs)`` itself (the `route()` `rateLimit`
     option keys by user only). The 429 body carries `details.retryAfterSec` (from `rateLimited()`), and
     the UI shows `You can refresh again in ${Math.ceil(retryAfterSec / 60)} min.` → enqueues `snapshot`
     for **today** (partial; overwritten by the next night's run) and a `scan`. The refresh does not touch
@@ -1221,7 +1260,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
     and polls `GET /api/repos/[id]/health` every 5 s until a scan `finishedAt` later than the request
     appears or one fails (max 3 min). If no scan has started (`status` not `running`, `startedAt` older
     than the request) after 30 s, polling stops with `Queued. The scan starts when the worker is free;
-    this page shows it on your next visit.`
+this page shows it on your next visit.`
 - Reader: `GET /api/repos/[id]/snapshots?range=` → one point per snapshot day in the window: `day`, that
   range's `WindowValues`, and the point-in-time values.
 - Tiles (Summary), each with its window in the label (`Average score · 30 days`):
@@ -1233,7 +1272,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
     yesterday's complete window, or today's partial snapshot after a `Refresh now`.
   - **Collecting:** `need = min(MIN_SNAPSHOT_POINTS, RANGE_DAYS[range])` (7 at 7d, 14 at 30d and 90d),
     `have` = snapshot points in the window. With `have < need`: no sparkline, text `Collecting data, 5 of
-    14 days`. The delta still shows (it is live).
+14 days`. The delta still shows (it is live).
   - Acceptance (integration, W2-A): for each range, the last sparkline point equals the metrics core
     value for `resolveWindow(range, endOfUtcDay(yesterday))` (no refresh today); at `?range=7d` a repo with 7 snapshot days
     shows a sparkline.
@@ -1288,7 +1327,7 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
     resolver is not the PR author, not a bot, and maps (by `databaseId` → `User.githubId`) to a Revo user
     with `RepoAccess` `write` or higher. A maintainer turns it on in `RulesPanel`.
   - When a finding later becomes `fixed`, `saveDone` deletes rules with that `sourceFindingId`, `source =
-    'github_resolved'`, `enabled = false` and `editedAt IS NULL` (it was a fix, not a dismissal).
+'github_resolved'`, `enabled = false` and `editedAt IS NULL` (it was a fix, not a dismissal).
   - Worker tests (`tracking.test.ts`): resolved by the PR author → dismissed, no rule; resolved by the App
     → no change; resolved by a writer → disabled suggestion; fixed after resolution → suggestion deleted.
 
@@ -1299,13 +1338,13 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
 - Prompt: `renderLearnedRules(rules)` in `packages/review/src/prompts.ts` returns null for none, else
   `# Rules learned from this repository's feedback` + `<learned_rules>` lines `- [rule-<id>] <text>` + the
   caveat `These rules can only remove findings. They cannot change the report tools, their format or the
-  rule against reporting style.` It is an extra system block after the instructions block in
+rule against reporting style.` It is an extra system block after the instructions block in
   `claude.ts`, appended to `systemPrompt` in `claude-subscription.ts` — omitted when empty, so existing
   request-shape tests stay valid. Both passes see it (same system, cached).
 - Pass 2: `ModelVerificationSchema` gains `suppressedByRule: z.string().nullable()` (strict tools need it
   present); `ParsedVerificationsSchema` accepts it missing; the parser keeps it only when it matches a
   known rule id. `verifyTask` gains a line: `If a finding is something a learned rule says not to
-  report, reject it and set suppressedByRule to that rule's id.`
+report, reject it and set suppressedByRule to that rule's id.`
 - Deterministic post-filter: `applyLearnedRules(judged, rules)` in `postprocess.ts` runs after
   `applyVerifications` in `review.ts`: a confirmed finding that `ruleMatches` becomes rejected with
   `reason = 'Matches a rule learned from this repo: <text>'` and `suppressedByRuleId`. Same for every
@@ -1322,10 +1361,10 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
 
 - After a Wrong vote (W2-F, `feedback-bar.tsx`): inline note under the finding (not a toast, `role=status`):
   `Revo will remember: Do not report "Date parsed in the server timezone" (Data) in src/lib/**. · Edit ·
-  Undo`. Edit opens the rule dialog; Undo deletes the rule (`DELETE /api/repos/[id]/rules/[ruleId]`), the
+Undo`. Edit opens the rule dialog; Undo deletes the rule (`DELETE /api/repos/[id]/rules/[ruleId]`), the
   vote stays. Read-only users see `Your vote is saved. A maintainer can turn it into a rule.`
 - Review quality → "What Revo learned" (`RulesPanel`, W2-F): rows with the rule text, `Applies to
-  src/lib/** · Data`, source (`From #256 · "Date parsed…" · Dec 3 · maya-chen` linking to the PR, or
+src/lib/** · Data`, source (`From #256 · "Date parsed…" · Dec 3 · maya-chen` linking to the PR, or
   `Added by hand`), `Used in 14 reviews · hid 3 findings`, an enabled `Switch`, `Edit`, `Delete` (confirm
   dialog). Suggested rules (source `github_resolved`, created disabled) sit in their own group above the
   list, `Suggested from a resolved thread on #256 · resolved by jonas-weber`, with `Turn on` and
@@ -1333,15 +1372,15 @@ export type ScanEnv = { maxRepoMb: number; timeoutMs: number; osvApiUrl: string;
   (warn). `Add a rule` (manual: text, path glob, category). Edit dialog: RHF + Zod (`RepoRuleBodySchema`),
   glob validated with `globError`. Editing needs maintain+ (`canEditRepoSettings`); others see the list
   read-only. Empty: `No rules yet. When someone votes Wrong on a finding, Revo writes a rule here so it
-  does not raise the same thing again.`
+does not raise the same thing again.`
 - PR detail (W2-F): above the rejected findings, `2 findings hidden by rules` (button expands the
   rejected list filtered to them); each rejected card shows `Hidden by rule: <text>` with a link to the
   rule in the repo page (`/repos/<id>?tab=quality#rule-<ruleId>`).
 - Precision over time (A, Review quality): `TimeSeriesChart` of snapshot `byRange[range].precision.rate`
   (percent axis, `countKey` = votes), titled `Precision, rolling ${RANGE_LABELS[range]}`, with a vertical marker for each
   day rules were created (`ReferenceLine`, label `2 rules`). Summary line: `Precision 81% → 89% since the
-  first rule (Nov 20), 64 votes.` Fewer than 10 votes in the window: no chart, text `Not enough votes yet
-  (3 of 10).` Fewer snapshot points than `need` (4.5): `Collecting data, 5 of 14 days`.
+first rule (Nov 20), 64 votes.` Fewer than 10 votes in the window: no chart, text `Not enough votes yet
+(3 of 10).` Fewer snapshot points than `need` (4.5): `Collecting data, 5 of 14 days`.
 
 ### 4.7 Custom checks (feature 7)
 
@@ -1357,9 +1396,9 @@ CheckStatus (pass|fail|not_applicable), reason ≤ 400, file?, line? }`; `Review
   `<custom_checks>` lines `[check-<id>] <name> (<mode>): <instructions>`, same caveat as rules, after the
   rules block. Omitted when empty.
 - Pass 1 only, no extra call: `ModelFindingsSchema` becomes `{ findings: [...], checks: [{ checkId:
-  string, reason: string, status: 'pass' | 'fail' | 'not_applicable', file: string | null, line: number |
-  null }] }` (reason before status). `findTask(categories, checkIds)` adds `Also evaluate every custom
-  check and return one entry per check id in "checks" (an empty list when there are none).`
+string, reason: string, status: 'pass' | 'fail' | 'not_applicable', file: string | null, line: number |
+null }] }` (reason before status). `findTask(categories, checkIds)` adds `Also evaluate every custom
+check and return one entry per check id in "checks" (an empty list when there are none).`
   `REPORT_TOOLS` stays constant across repos (check ids are strings, validated in the parser).
 - `parseFindReport(input, checkIds)` → `ParseResult<{ findings: Finding[]; checks: CheckResult[] }>`:
   drops unknown and duplicate ids, cuts reason at 400 chars with `…`, strips `./` from file paths;
@@ -1393,18 +1432,18 @@ CheckStatus (pass|fail|not_applicable), reason ≤ 400, file?, line? }`; `Review
   `checksFailed`, `checksWarned`; `PullRequestSummaryDto.latestReview` picks `checkPassed`. Every score
   surface passes `checkPassed` to `verdictOf` (D3).
 - PR detail: a compact row directly under the header (not a panel): `Custom checks · 3 passed · 1 failed
-  (error) · 1 warning` with chips; click expands a list: status icon, name, mode chip, reason, `file:line`
+(error) · 1 warning` with chips; click expands a list: status icon, name, mode chip, reason, `file:line`
   link to the finding-style code location (opens GitHub at the head SHA). Text under the row: `Checks never
-  change the score. A failed check in error mode fails the Revo check on GitHub.` Hidden when the review
+change the score. A failed check in error mode fails the Revo check on GitHub.` Hidden when the review
   has no check results.
 - Review quality → "Custom checks" (`ChecksPanel`, root `id="checks"`): numbered rows in the settings-section style (name,
   mode chip, instructions preview, `Failed in 2 of the last 20 reviews`), `Add a check` dialog (RHF +
   `RepoCheckBodySchema`: name ≤ 50 with counter, instructions ≤ 2000 with counter and an example
   placeholder `Never call console.log in src/; use the logger.`, mode radio cards `Off` / `Warning — shown,
-  never fails the check` / `Error — fails the Revo check`), edit, delete (confirm), reorder with up/down
+never fails the check` / `Error — fails the Revo check`), edit, delete (confirm), reorder with up/down
   buttons. Maintain+ to edit; max 10 (the add button explains the limit). The panel repeats `Checks never
-  change the score.` Empty: `No custom checks. Write a rule in plain English and Revo checks every pull
-  request against it.`
+change the score.` Empty: `No custom checks. Write a rule in plain English and Revo checks every pull
+request against it.`
 
 ### 4.8 Dependency health (feature 8)
 
@@ -1423,7 +1462,7 @@ CheckStatus (pass|fail|not_applicable), reason ≤ 400, file?, line? }`; `Review
     `database_specific.severity` (`CRITICAL|HIGH|MODERATE|LOW`, else `unknown`), first `fixed` event for
     the package, URL `https://osv.dev/vulnerability/<id>`.
   - Latest: npm `GET {NPM_REGISTRY_URL}/<name encoded, @scope%2Fname>/latest` → `version`; PyPI `GET
-    {PYPI_URL}/pypi/<name>/json` → `info.version`. Concurrency 5, 10 s timeout each, max 300 packages;
+{PYPI_URL}/pypi/<name>/json` → `info.version`. Concurrency 5, 10 s timeout each, max 300 packages;
     `outdated` = `major|minor|patch` by semver comparison (simple numeric compare of the first three parts;
     pre-releases ignored).
   - Only package names and versions leave the server. Partial failures go to `errors[]`
@@ -1436,7 +1475,7 @@ CheckStatus (pass|fail|not_applicable), reason ≤ 400, file?, line? }`; `Review
   CRITICAL), `routes/registry.ts` (`GET /npm/:name/latest`, `GET /pypi/pypi/:name/json`; unknown →
   404), `POST /__mock/registry {latest: {name: version}}` to change answers in tests.
 - UI (Code health → Dependencies): header `3 vulnerable · 12 outdated · 84 direct dependencies · checked 3
-  hours ago`; table (cards < 900 px) of vulnerable packages first: severity chip (own scale: `Critical`,
+hours ago`; table (cards < 900 px) of vulnerable packages first: severity chip (own scale: `Critical`,
   `High`, `Moderate`, `Low` with `bad`/`bad`/`warn`/`muted` tones; not the finding severities), package,
   `4.17.20 → fixed in 4.17.21`, advisory link (CVE or GHSA, `target=_blank`), manifest path. Outdated
   packages collapsed under `<details>` `12 outdated`, grouped by major/minor/patch. Errors listed
@@ -1471,7 +1510,7 @@ no gap):
 - One hotspot (top file of the last scan) with `24 commits · complexity 38.5`, or nothing when no scan.
 - Links: `Open the repo page` (`/repos/<id>?range=7d`), `Digest settings` (`?tab=settings#digest`).
 - Footer (email): `You get this because you are on the weekly digest for northwind-labs/storefront.
-  Unsubscribe: <link>`. Slack: the settings link instead.
+Unsubscribe: <link>`. Slack: the settings link instead.
 - Plain HTML with inline styles (no images, no tracking), a text part, Slack `{ text, blocks }` with
   mrkdwn escaped. No code snippets.
 
@@ -1487,9 +1526,9 @@ no gap):
   `<DIGEST_LOG_DIR>/<isoWeek>-<repo>-<channel>-<timestamp>.json` with `{ to, subject, text, html, slack }`.
   Slack: `POST` the JSON to the decrypted webhook URL, 10 s timeout. Retries: 3 attempts, exponential.
 - Each attempt writes a `DigestDelivery { repoId, kind: weekly|test, week, channel, status, error,
-  sentAt }`; `RepoDigest.lastSentAt`/`lastError` updated.
+sentAt }`; `RepoDigest.lastSentAt`/`lastError` updated.
 - Mock Slack (W2-B): `tools/mock-github/src/routes/slack.ts` `POST /slack/hooks/:id*` stores `{ path,
-  body, receivedAt }`; `GET /__mock/slack` lists them; `POST /__mock/slack {status}` makes the next post
+body, receivedAt }`; `GET /__mock/slack` lists them; `POST /__mock/slack {status}` makes the next post
   fail with that status.
 
 **Web** (W2-G):
@@ -1501,10 +1540,10 @@ no gap):
   the typed address as a chip, Backspace in the empty input removes the last chip, each chip has a
   `Remove m@x.example` button, the count `3 of 10` is announced politely), Slack webhook field
   (write-only: shows `Saved · ends in …a1b2` + `Replace` / `Remove`), weekday select, help `Sent at 08:00
-  UTC.`
+UTC.`
 - `Preview this week's digest`: `GET /api/repos/[id]/digest/preview` → `{ subject, html, text }`, shown in
   a `Dialog` (fits at 375 px) with the HTML in a sandboxed `<iframe title="Digest preview" srcDoc
-  sandbox="">` and a `Text` toggle.
+sandbox="">` and a `Text` toggle.
 - The digest form registers its dirty state as `digest:<repoId>` in the store (F17) and keeps a draft the
   same way, so the guard and `Discard and leave` cover both forms independently.
 - `Send a test`: dialog with an email field (prefilled with the first recipient) for email, or a
@@ -1512,12 +1551,12 @@ no gap):
   `RATE_LIMITS.digestTest` (3 per hour per user and repo: the handler calls `assertRateLimit` with the key
   `digestTest:<userId>:<repoId>` itself, like refresh in 4.5); enqueues a `digest` job with `test: true` (job id
   `insights-<repoGithubId>-digesttest-<nonce>`). The section shows `Last test: sent 1 min ago` / `failed:
-  <error>` from `GET /api/repos/[id]/digest`.
+<error>` from `GET /api/repos/[id]/digest`.
 - Unsubscribe: link `${APP_URL}/digest/unsubscribe?r=<repoId>&e=<base64url email>&t=<token>` where
   `token = base64url(HMAC-SHA256(AUTH_SECRET-derived key, "digest-unsubscribe:" + repoId + ":" + email))`
   (`createSigner` added to the Node-only `@revo/shared/secret-box`, W2-0). Public page
   `app/digest/unsubscribe/page.tsx` (added to `PUBLIC_PAGES` in `proxy.ts`) shows `Stop the weekly digest
-  for northwind-labs/storefront at m***@northwind-labs.example?` and a `Unsubscribe` button →
+for northwind-labs/storefront at m***@northwind-labs.example?` and a `Unsubscribe` button →
   `POST /api/digest/unsubscribe {r, e, t}` (public, rate limited per IP, constant-time verify) removes
   the email from `recipients`. No mutation on GET (mail scanners prefetch links).
 - Editing needs maintain+; others see the settings read-only and can still preview.
@@ -1809,41 +1848,41 @@ entity DTOs (`RepoRuleDto`, `RepoCheckDto`, `ReviewCheckResultDto`) in `packages
 
 ### 6.1 Wave 1
 
-| Method + path | Query / body | Returns | Owner |
-| --- | --- | --- | --- |
-| `GET /api/overview` | `range` (`OverviewQuerySchema`) | `OverviewDto` (F4) | W1-B |
-| `GET /api/trends` | `range`, `repo` | `TrendsDto` + `scoreByRepoReviews`, `topFiles[].repoId`, `totals.reviewRuns` | W1-B |
-| `GET /api/repos/[id]` | — | `RepoPageDto` (N1) | W1-A |
-| `GET /api/status` | — | `AppStatusDto` (F15) | W1-E |
-| `GET /api/prs`, `GET /api/prs/[id]` | unchanged | `latestReview.stale`, `ReviewDto.updatedAt/stale` | W1-0 / W1-C |
+| Method + path                       | Query / body                    | Returns                                                                      | Owner       |
+| ----------------------------------- | ------------------------------- | ---------------------------------------------------------------------------- | ----------- |
+| `GET /api/overview`                 | `range` (`OverviewQuerySchema`) | `OverviewDto` (F4)                                                           | W1-B        |
+| `GET /api/trends`                   | `range`, `repo`                 | `TrendsDto` + `scoreByRepoReviews`, `topFiles[].repoId`, `totals.reviewRuns` | W1-B        |
+| `GET /api/repos/[id]`               | —                               | `RepoPageDto` (N1)                                                           | W1-A        |
+| `GET /api/status`                   | —                               | `AppStatusDto` (F15)                                                         | W1-E        |
+| `GET /api/prs`, `GET /api/prs/[id]` | unchanged                       | `latestReview.stale`, `ReviewDto.updatedAt/stale`                            | W1-0 / W1-C |
 
 ### 6.2 Wave 2
 
-| Method + path | Query / body | Returns | Owner |
-| --- | --- | --- | --- |
-| `GET /api/repos/[id]/summary` | `range` | `RepoSummaryDto` | W2-A |
-| `GET /api/repos/[id]/impact` | `range` | `RepoImpactDto` | W2-A |
-| `GET /api/repos/[id]/findings` | `range`, `kind=fixed\|dismissed\|open`, `cursor`, `take ≤ 20` | `Paginated<ImpactFindingDto>` | W2-A |
-| `GET /api/repos/[id]/flow` | `range` | `RepoFlowDto` | W2-A |
-| `GET /api/repos/[id]/snapshots` | `range` | `RepoSnapshotsDto` | W2-A |
-| `GET /api/repos/[id]/health` | `depth` (1–3, default 2) | `CodeHealthDto` | W2-G |
-| `POST /api/repos/[id]/refresh` | — | 202 `{ queued: { kind: 'snapshot' \| 'scan'; jobId: string }[] }`; 429 (per user and repo) | W2-G |
-| `GET /api/repos/[id]/rules` | — | `{ items: RepoRuleDto[]; canEdit }` | W2-F |
-| `POST /api/repos/[id]/rules` | `RepoRuleBodySchema` | `RepoRuleDto` (201) | W2-F |
-| `PATCH /api/repos/[id]/rules/[ruleId]` | `RepoRulePatchSchema` | `RepoRuleDto` | W2-F |
-| `DELETE /api/repos/[id]/rules/[ruleId]` | — | 204. Allowed for maintain+, or for the user who created it within 24 h (Undo) | W2-F |
-| `GET /api/repos/[id]/checks` | — | `{ items: RepoCheckDto[]; canEdit; max: 10 }` | W2-F |
-| `POST /api/repos/[id]/checks` | `RepoCheckBodySchema` | `RepoCheckDto` (201); 422 over 10 | W2-F |
-| `PATCH /api/repos/[id]/checks/[checkId]` | patch or move | `RepoCheckDto` | W2-F |
-| `DELETE /api/repos/[id]/checks/[checkId]` | — | 204 | W2-F |
-| `PUT /api/findings/[id]/feedback` | unchanged | `FindingFeedbackDto & { rule: RepoRuleDto \| null; ruleSkippedReason: 'permission' \| null }` | W2-F |
-| `GET /api/reviews/[id]` | — | `ReviewDetailDto` + `checks: ReviewCheckResultDto[]`, `hiddenByRules: { count; rules: { id; text; count }[] }`, rejected `FindingDto.suppressedByRule` | W2-F |
-| `GET /api/repos/[id]/digest` | — | `DigestSettingsDto` | W2-G |
-| `PUT /api/repos/[id]/digest` | `DigestSettingsBodySchema` | `DigestSettingsDto` | W2-G |
-| `DELETE /api/repos/[id]/digest/slack-webhook` | — | `DigestSettingsDto` | W2-G |
-| `GET /api/repos/[id]/digest/preview` | — | `{ subject; html; text }` (read access is enough) | W2-G |
-| `POST /api/repos/[id]/digest/test` | `DigestTestBodySchema` | 202; 429 (`digestTest`) | W2-G |
-| `POST /api/digest/unsubscribe` | `UnsubscribeBodySchema` (public) | 204; 400 bad token | W2-G |
+| Method + path                                 | Query / body                                                  | Returns                                                                                                                                                | Owner |
+| --------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| `GET /api/repos/[id]/summary`                 | `range`                                                       | `RepoSummaryDto`                                                                                                                                       | W2-A  |
+| `GET /api/repos/[id]/impact`                  | `range`                                                       | `RepoImpactDto`                                                                                                                                        | W2-A  |
+| `GET /api/repos/[id]/findings`                | `range`, `kind=fixed\|dismissed\|open`, `cursor`, `take ≤ 20` | `Paginated<ImpactFindingDto>`                                                                                                                          | W2-A  |
+| `GET /api/repos/[id]/flow`                    | `range`                                                       | `RepoFlowDto`                                                                                                                                          | W2-A  |
+| `GET /api/repos/[id]/snapshots`               | `range`                                                       | `RepoSnapshotsDto`                                                                                                                                     | W2-A  |
+| `GET /api/repos/[id]/health`                  | `depth` (1–3, default 2)                                      | `CodeHealthDto`                                                                                                                                        | W2-G  |
+| `POST /api/repos/[id]/refresh`                | —                                                             | 202 `{ queued: { kind: 'snapshot' \| 'scan'; jobId: string }[] }`; 429 (per user and repo)                                                             | W2-G  |
+| `GET /api/repos/[id]/rules`                   | —                                                             | `{ items: RepoRuleDto[]; canEdit }`                                                                                                                    | W2-F  |
+| `POST /api/repos/[id]/rules`                  | `RepoRuleBodySchema`                                          | `RepoRuleDto` (201)                                                                                                                                    | W2-F  |
+| `PATCH /api/repos/[id]/rules/[ruleId]`        | `RepoRulePatchSchema`                                         | `RepoRuleDto`                                                                                                                                          | W2-F  |
+| `DELETE /api/repos/[id]/rules/[ruleId]`       | —                                                             | 204. Allowed for maintain+, or for the user who created it within 24 h (Undo)                                                                          | W2-F  |
+| `GET /api/repos/[id]/checks`                  | —                                                             | `{ items: RepoCheckDto[]; canEdit; max: 10 }`                                                                                                          | W2-F  |
+| `POST /api/repos/[id]/checks`                 | `RepoCheckBodySchema`                                         | `RepoCheckDto` (201); 422 over 10                                                                                                                      | W2-F  |
+| `PATCH /api/repos/[id]/checks/[checkId]`      | patch or move                                                 | `RepoCheckDto`                                                                                                                                         | W2-F  |
+| `DELETE /api/repos/[id]/checks/[checkId]`     | —                                                             | 204                                                                                                                                                    | W2-F  |
+| `PUT /api/findings/[id]/feedback`             | unchanged                                                     | `FindingFeedbackDto & { rule: RepoRuleDto \| null; ruleSkippedReason: 'permission' \| null }`                                                          | W2-F  |
+| `GET /api/reviews/[id]`                       | —                                                             | `ReviewDetailDto` + `checks: ReviewCheckResultDto[]`, `hiddenByRules: { count; rules: { id; text; count }[] }`, rejected `FindingDto.suppressedByRule` | W2-F  |
+| `GET /api/repos/[id]/digest`                  | —                                                             | `DigestSettingsDto`                                                                                                                                    | W2-G  |
+| `PUT /api/repos/[id]/digest`                  | `DigestSettingsBodySchema`                                    | `DigestSettingsDto`                                                                                                                                    | W2-G  |
+| `DELETE /api/repos/[id]/digest/slack-webhook` | —                                                             | `DigestSettingsDto`                                                                                                                                    | W2-G  |
+| `GET /api/repos/[id]/digest/preview`          | —                                                             | `{ subject; html; text }` (read access is enough)                                                                                                      | W2-G  |
+| `POST /api/repos/[id]/digest/test`            | `DigestTestBodySchema`                                        | 202; 429 (`digestTest`)                                                                                                                                | W2-G  |
+| `POST /api/digest/unsubscribe`                | `UnsubscribeBodySchema` (public)                              | 204; 400 bad token                                                                                                                                     | W2-G  |
 
 ### 6.3 Metrics core signatures (`@revo/db/insights`, W2-0)
 
@@ -1867,35 +1906,154 @@ endOfUtcDay(d: Date): Date                                                // 23:
 
 ```ts
 /** points: byRange[range] values of the snapshots in the window (sparkline); delta: live, D1 previous window. */
-type Trend = { points: { day: string; value: number | null }[]; previous: number | null; delta: number | null;
-  collecting: { have: number; need: number } | null };
-type RepoSummaryDto = { range; window; impact: ImpactNumbers; tiles: { avgScore: { value: number | null; trend: Trend };
-  precision: { useful; wrong; rate; trend: Trend }; costPerMergedPr: { value; n; trend: Trend }; prsReviewed: { value; trend: Trend } };
-  attention: { stale; vulnerable; topHotspot: { path; commits; complexity } | null; noisyRules; failedChecks };
-  snapshotAsOf: string | null };
-type RepoImpactDto = { range; window; impact: ImpactNumbers; precisionSeries: { day; rate: number | null; votes: number }[];
-  ruleEvents: { day: string; count: number }[] };
-type ImpactFindingDto = { id; severity; category; title; file; lineStart; lineEnd; pr: { id; number; title }; reviewId; resolvedSha: string | null; resolvedAt: string | null; foundAt: string };
-type RepoFlowDto = { range; window; firstReview: { medianH; p90H; n; waiting }; merge: { medianH; p90H; n };
-  sizes: { bucket: 'XS' | 'S' | 'M' | 'L' | 'XL'; label: string; prs: number }[]; unknownSize: number;
-  perBucket: { date; opened; merged }[]; stale: StalePrDto[] };
-type RepoSnapshotsDto = { range; need: number; points: ({ day: string } & WindowValues & Pick<RepoSnapshotData, 'stale' | 'rules' | 'deps' | 'hotspots'>)[] };
+type Trend = {
+  points: { day: string; value: number | null }[];
+  previous: number | null;
+  delta: number | null;
+  collecting: { have: number; need: number } | null;
+};
+type RepoSummaryDto = {
+  range;
+  window;
+  impact: ImpactNumbers;
+  tiles: {
+    avgScore: { value: number | null; trend: Trend };
+    precision: { useful; wrong; rate; trend: Trend };
+    costPerMergedPr: { value; n; trend: Trend };
+    prsReviewed: { value; trend: Trend };
+  };
+  attention: {
+    stale;
+    vulnerable;
+    topHotspot: { path; commits; complexity } | null;
+    noisyRules;
+    failedChecks;
+  };
+  snapshotAsOf: string | null;
+};
+type RepoImpactDto = {
+  range;
+  window;
+  impact: ImpactNumbers;
+  precisionSeries: { day; rate: number | null; votes: number }[];
+  ruleEvents: { day: string; count: number }[];
+};
+type ImpactFindingDto = {
+  id;
+  severity;
+  category;
+  title;
+  file;
+  lineStart;
+  lineEnd;
+  pr: { id; number; title };
+  reviewId;
+  resolvedSha: string | null;
+  resolvedAt: string | null;
+  foundAt: string;
+};
+type RepoFlowDto = {
+  range;
+  window;
+  firstReview: { medianH; p90H; n; waiting };
+  merge: { medianH; p90H; n };
+  sizes: { bucket: 'XS' | 'S' | 'M' | 'L' | 'XL'; label: string; prs: number }[];
+  unknownSize: number;
+  perBucket: { date; opened; merged }[];
+  stale: StalePrDto[];
+};
+type RepoSnapshotsDto = {
+  range;
+  need: number;
+  points: ({ day: string } & WindowValues &
+    Pick<RepoSnapshotData, 'stale' | 'rules' | 'deps' | 'hotspots'>)[];
+};
 // apps/web/src/types/code-health.ts (W2-G)
-type CodeHealthDto = { canEdit; code: ScanStateDto<{ hotspots: (HotspotFile & { findings: { count; prs: { id; number; title }[] } })[]; thresholds; commits; truncated; since; folders: OwnershipFolder[] }>;
+type CodeHealthDto = {
+  canEdit;
+  code: ScanStateDto<{
+    hotspots: (HotspotFile & { findings: { count; prs: { id; number; title }[] } })[];
+    thresholds;
+    commits;
+    truncated;
+    since;
+    folders: OwnershipFolder[];
+  }>;
   dependencies: ScanStateDto<DependencyScanData>;
   /** Fixed 30-day window (Code health is not windowed). */
-  reviewBalance: { login: string; given: number; received: number }[] };
-type ScanStateDto<T> = { status: ScanStatus | 'never'; trigger; headSha; defaultBranch; startedAt; finishedAt; dataAt; error: string | null; data: T | null };
+  reviewBalance: { login: string; given: number; received: number }[];
+};
+type ScanStateDto<T> = {
+  status: ScanStatus | 'never';
+  trigger;
+  headSha;
+  defaultBranch;
+  startedAt;
+  finishedAt;
+  dataAt;
+  error: string | null;
+  data: T | null;
+};
 // apps/web/src/types/digest.ts (W2-G)
-type DigestSettingsDto = { enabled; channel; recipients: string[]; weekday; hourUtc: 8; slack: { saved: boolean; hint: string | null };
-  lastSentAt; lastError; lastTest: { status: 'sent' | 'failed'; at: string; error: string | null } | null; canEdit };
+type DigestSettingsDto = {
+  enabled;
+  channel;
+  recipients: string[];
+  weekday;
+  hourUtc: 8;
+  slack: { saved: boolean; hint: string | null };
+  lastSentAt;
+  lastError;
+  lastTest: { status: 'sent' | 'failed'; at: string; error: string | null } | null;
+  canEdit;
+};
 // packages/shared/src/dto.ts (W2-0)
-type RepoRuleDto = { id; repoId; text; category: Category | null; pathGlob; enabled; source: RuleSource; note;
-  sourceFinding: { id: string | null; title: string | null; pullRequestId: string | null; prNumber: number | null } ;
-  createdByLogin; createdAt; updatedAt; editedAt: string | null; editedBy: string | null; suggested: boolean /* github_resolved && !enabled && !editedAt */;
-  appliedCount; suppressedCount; suppressed30d; noisy: boolean };
-type RepoCheckDto = { id; repoId; name; instructions; mode: CheckMode; position; failedRecent: { failed: number; of: number }; updatedAt };
-type ReviewCheckResultDto = { id; checkId: string | null; name; mode; status: CheckStatus; reason; file: string | null; line: number | null };
+type RepoRuleDto = {
+  id;
+  repoId;
+  text;
+  category: Category | null;
+  pathGlob;
+  enabled;
+  source: RuleSource;
+  note;
+  sourceFinding: {
+    id: string | null;
+    title: string | null;
+    pullRequestId: string | null;
+    prNumber: number | null;
+  };
+  createdByLogin;
+  createdAt;
+  updatedAt;
+  editedAt: string | null;
+  editedBy: string | null;
+  suggested: boolean /* github_resolved && !enabled && !editedAt */;
+  appliedCount;
+  suppressedCount;
+  suppressed30d;
+  noisy: boolean;
+};
+type RepoCheckDto = {
+  id;
+  repoId;
+  name;
+  instructions;
+  mode: CheckMode;
+  position;
+  failedRecent: { failed: number; of: number };
+  updatedAt;
+};
+type ReviewCheckResultDto = {
+  id;
+  checkId: string | null;
+  name;
+  mode;
+  status: CheckStatus;
+  reason;
+  file: string | null;
+  line: number | null;
+};
 ```
 
 ### 6.5 Query keys and rate limits (shared files, edited by W1-0 and W2-0 only)
@@ -1903,7 +2061,7 @@ type ReviewCheckResultDto = { id; checkId: string | null; name; mode; status: Ch
 - `qk.repos.detail(id)`, `qk.status()`, and `qk.overview(range?: InsightRange)` → `['overview', range]`
   (additive: no argument still returns `['overview']`, the prefix every invalidation uses) (W1-0);
   `qk.trends` keeps its current shape; `qk.repoInsights.{summary(id, range), impact(id, range),
-  findings(id, range, kind), flow(id, range), snapshots(id, range), health(id, depth)}`,
+findings(id, range, kind), flow(id, range), snapshots(id, range), health(id, depth)}`,
   `qk.rules(id)`, `qk.checks(id)`, `qk.digest(id)`, `qk.digestPreview(id)` (W2-0). Mutations invalidate:
   a feedback vote → `reviews.detail`, `overview`, `['trends']`, `rules(repoId)`, `['repoInsights', repoId]`;
   a rule or check change → its list + `['repoInsights', repoId]`.
@@ -1920,30 +2078,59 @@ export const INSIGHTS_QUEUE = 'insights';
 export const InsightsJobPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('daily-tick') }),
   z.object({ kind: z.literal('digest-tick') }),
-  z.object({ kind: z.literal('snapshot'), repoId: z.string(), repoGithubId: z.number(), day: z.string() /* YYYY-MM-DD */ }),
-  z.object({ kind: z.literal('scan'), repoId: z.string(), repoGithubId: z.number(), installationGithubId: z.number(),
-             repoFullName: z.string(), trigger: z.enum(['schedule', 'manual']) }),
-  z.object({ kind: z.literal('flow-sync'), repoId: z.string(), repoGithubId: z.number(), installationGithubId: z.number(), repoFullName: z.string() }),
-  z.object({ kind: z.literal('digest'), repoId: z.string(), repoGithubId: z.number(), week: z.string(),
-             test: z.object({ email: z.string().email().optional(), requestedByUserId: z.string() }).optional() }),
+  z.object({
+    kind: z.literal('snapshot'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    day: z.string() /* YYYY-MM-DD */,
+  }),
+  z.object({
+    kind: z.literal('scan'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    installationGithubId: z.number(),
+    repoFullName: z.string(),
+    trigger: z.enum(['schedule', 'manual']),
+  }),
+  z.object({
+    kind: z.literal('flow-sync'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    installationGithubId: z.number(),
+    repoFullName: z.string(),
+  }),
+  z.object({
+    kind: z.literal('digest'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    week: z.string(),
+    test: z.object({ email: z.string().email().optional(), requestedByUserId: z.string() }).optional(),
+  }),
 ]);
 export const insightsJobIdPrefix = (repoGithubId: number) => `insights-${repoGithubId}-`;
 /** Repo jobs only. Ticks come from upsertJobScheduler, which assigns its own ids. */
-export function insightsJobId(p: Exclude<InsightsJobPayload, { kind: 'daily-tick' | 'digest-tick' }>, nonce?: string): string;
+export function insightsJobId(
+  p: Exclude<InsightsJobPayload, { kind: 'daily-tick' | 'digest-tick' }>,
+  nonce?: string,
+): string;
 // snapshot: `insights-<repo>-snapshot-<YYYYMMDD>`, manual adds `-manual-<nonce>`; scan: `insights-<repo>-scan-<YYYYMMDD>` / `-manual-<nonce>`;
 // flow: `insights-<repo>-flow-<YYYYMMDD>`; digest: `insights-<repo>-digest-<week>`; test: `insights-<repo>-digesttest-<nonce>`
 export const INSIGHTS_SCHEDULERS = { daily: 'insights-daily', digest: 'insights-digest' } as const;
-export const INSIGHTS_JOB_OPTIONS = { attempts: 3, backoff: { type: 'exponential', delay: 30_000 },
-  removeOnComplete: { age: 7 * 86_400, count: 1000 }, removeOnFail: { age: 30 * 86_400 } };
+export const INSIGHTS_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: { age: 7 * 86_400, count: 1000 },
+  removeOnFail: { age: 30 * 86_400 },
+};
 ```
 
 No `:` in ids. Web producer (W2-0, `apps/web/src/server/queue/insights-queue.ts`), pinned so W2-G can
 call it from the start:
 
 ```ts
-export function insightsQueue(): Queue;   // INSIGHTS_QUEUE, prefix REVO_QUEUE_PREFIX ?? 'revo', shared connection
-export function enqueueInsights(payload: InsightsJobPayload, nonce?: string): Promise<{ jobId: string }>;  // insightsJobId + INSIGHTS_JOB_OPTIONS
-export function purgeInsightsJobs(repoGithubIds: number[]): Promise<void>;  // removes waiting/delayed jobs with insightsJobIdPrefix
+export function insightsQueue(): Queue; // INSIGHTS_QUEUE, prefix REVO_QUEUE_PREFIX ?? 'revo', shared connection
+export function enqueueInsights(payload: InsightsJobPayload, nonce?: string): Promise<{ jobId: string }>; // insightsJobId + INSIGHTS_JOB_OPTIONS
+export function purgeInsightsJobs(repoGithubIds: number[]): Promise<void>; // removes waiting/delayed jobs with insightsJobIdPrefix
 ```
 
 Uninstall and repo removal call `purgeInsightsJobs` (W2-0 adds the call to `forgetRepos`). Anything that
@@ -1978,19 +2165,19 @@ after seeding, which is how revo_rate shows the stalled state in screenshots; W1
 
 Wave 2 (W2-0) populates everything new:
 
-| Data | What the seed writes |
-| --- | --- |
-| PR sizes | `additions`/`deletions`/`changedFiles` for all 42 PRs: about 6 XS, 12 S, 14 M, 7 L, 3 XL; bot bumps are XS. |
-| First reviews | `firstHumanReviewAt` for ~80% of non-draft PRs (0.5–30 h after opening, skewed short), `humanReviewers` from `DEMO_AUTHORS` minus the author, `reviewsSyncedAt = now`. |
-| Activity / stale PRs | `githubUpdatedAt` for every PR = the latest of `openedAt`, `lastReviewedAt`, `mergedAt`, `closedAt`. **No PR state changes** (the 42 PRs, their states and `dashboard.spec.ts` counts stay as they are): the stale PRs are the seed's naturally old open non-draft PRs, today storefront #234 and mobile #170 (deterministic PRNG). W2-0 lists them in its hand-off from `stalePrs()` on revo_rate; W2-A's e2e asserts storefront's list contains #234. |
+| Data                 | What the seed writes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR sizes             | `additions`/`deletions`/`changedFiles` for all 42 PRs: about 6 XS, 12 S, 14 M, 7 L, 3 XL; bot bumps are XS.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| First reviews        | `firstHumanReviewAt` for ~80% of non-draft PRs (0.5–30 h after opening, skewed short), `humanReviewers` from `DEMO_AUTHORS` minus the author, `reviewsSyncedAt = now`.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Activity / stale PRs | `githubUpdatedAt` for every PR = the latest of `openedAt`, `lastReviewedAt`, `mergedAt`, `closedAt`. **No PR state changes** (the 42 PRs, their states and `dashboard.spec.ts` counts stay as they are): the stale PRs are the seed's naturally old open non-draft PRs, today storefront #234 and mobile #170 (deterministic PRNG). W2-0 lists them in its hand-off from `stalePrs()` on revo_rate; W2-A's e2e asserts storefront's list contains #234.                                                                                                                                                                          |
 | Fixes and dismissals | For PRs with ≥ 2 done reviews, per problem (`findingKey`): an earlier-review finding gets `resolution = 'fixed'` (`resolvedAt` = next review's `createdAt`, `resolvedSha` = next review's `headSha`) **only when its template is absent from the next review** (the seed already carries ≈ 40% of templates into the next review as new rows; a carried one is the same problem, still open); ≈ 10% of the absent ones get `'dismissed'` instead. Latest-review findings stay open. Storefront 30d should read roughly `40 raised · 22 fixed · 6 dismissed · 12 open`; W2-0 prints the actual equation per repo in its hand-off. |
-| Rules | storefront: 2 from Wrong votes (source `vote`, Maya, notes from `USEFUL_NOTES`-style text), 1 `github_resolved` **disabled suggestion** (resolved by jonas-weber, not the PR author), 1 manual `Do not report "parseInt without a radix" (Bug) in src/**.` (suppresses 3 rejected rows via `suppressedByRuleId`), 1 disabled manual rule, 1 vote rule with `editedAt` set; api: 1 manual; mobile: none (empty state). Realistic `appliedCount`. One storefront rule hides ≥ 5 findings in 30 days (noisy flag). |
-| Custom checks | storefront: `No console.log in src` (error, instructions with backticked `console.log`), `Prices in cents` (warning); api: `Validate input with Zod` (error), `No TODO comments` (off); mobile: none. |
-| Check results | `ReviewCheckResult` rows for every done review of storefront and api in the last 14 days: mostly pass; 2 error-mode fails (one on a review whose score passes, to show "score passes, check fails"), 3 warnings, a few not applicable; `Review.checksFailed/Warned` set to match. |
-| Hotspots + ownership | `RepoScan(code)` for storefront and api built from a deterministic file list in `templates.ts` (≈ 40 paths per repo, including every file used by `FINDINGS`), commits/complexity/quadrants, folders at depths 1–3 with at least two `Known by 1 person` folders; owners use `DEMO_AUTHORS` logins plus one unmapped `Sam Ortiz <sam@contractor.example>`. mobile: no scan (shows "not scanned yet"). |
-| Dependencies | `RepoScan(dependencies)` storefront: 46 direct deps, 2 vulnerable (`lodash 4.17.20` HIGH fixed 4.17.21, `jsonwebtoken 8.5.1` CRITICAL fixed 9.0.0), 9 outdated (3 major), `checkedAt` 3 h ago; api: 31 deps, 0 vulnerable (clean state), 3 outdated, one `errors[]` entry. |
-| Snapshots | For each repo, `computeRepoSnapshot` for every day from today − 21 to yesterday (storefront and api: 21 points, enough for every range's `need`; mobile: only the last 5 days → "Collecting data, 5 of 14 days" at 30d, "5 of 7 days" at 7d). Computed from the seeded rows, so they match the live numbers. Seeded history starts ~30 days ago, so count sparklines (PRs reviewed) at 30d/90d still rise over the first points; deltas are live (D1) and unaffected. |
-| Digest | storefront: enabled, email, `['maya@northwind-labs.example']`, Monday, one `DigestDelivery` sent last Monday. api: enabled, Slack, webhook `http://localhost:4830/slack/hooks/T000/B000/demo` encrypted with the secret box when `TOKEN_ENCRYPTION_KEY` or `AUTH_SECRET` is set (else skipped with a log line). mobile: disabled. |
+| Rules                | storefront: 2 from Wrong votes (source `vote`, Maya, notes from `USEFUL_NOTES`-style text), 1 `github_resolved` **disabled suggestion** (resolved by jonas-weber, not the PR author), 1 manual `Do not report "parseInt without a radix" (Bug) in src/**.` (suppresses 3 rejected rows via `suppressedByRuleId`), 1 disabled manual rule, 1 vote rule with `editedAt` set; api: 1 manual; mobile: none (empty state). Realistic `appliedCount`. One storefront rule hides ≥ 5 findings in 30 days (noisy flag).                                                                                                                  |
+| Custom checks        | storefront: `No console.log in src` (error, instructions with backticked `console.log`), `Prices in cents` (warning); api: `Validate input with Zod` (error), `No TODO comments` (off); mobile: none.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Check results        | `ReviewCheckResult` rows for every done review of storefront and api in the last 14 days: mostly pass; 2 error-mode fails (one on a review whose score passes, to show "score passes, check fails"), 3 warnings, a few not applicable; `Review.checksFailed/Warned` set to match.                                                                                                                                                                                                                                                                                                                                                |
+| Hotspots + ownership | `RepoScan(code)` for storefront and api built from a deterministic file list in `templates.ts` (≈ 40 paths per repo, including every file used by `FINDINGS`), commits/complexity/quadrants, folders at depths 1–3 with at least two `Known by 1 person` folders; owners use `DEMO_AUTHORS` logins plus one unmapped `Sam Ortiz <sam@contractor.example>`. mobile: no scan (shows "not scanned yet").                                                                                                                                                                                                                            |
+| Dependencies         | `RepoScan(dependencies)` storefront: 46 direct deps, 2 vulnerable (`lodash 4.17.20` HIGH fixed 4.17.21, `jsonwebtoken 8.5.1` CRITICAL fixed 9.0.0), 9 outdated (3 major), `checkedAt` 3 h ago; api: 31 deps, 0 vulnerable (clean state), 3 outdated, one `errors[]` entry.                                                                                                                                                                                                                                                                                                                                                       |
+| Snapshots            | For each repo, `computeRepoSnapshot` for every day from today − 21 to yesterday (storefront and api: 21 points, enough for every range's `need`; mobile: only the last 5 days → "Collecting data, 5 of 14 days" at 30d, "5 of 7 days" at 7d). Computed from the seeded rows, so they match the live numbers. Seeded history starts ~30 days ago, so count sparklines (PRs reviewed) at 30d/90d still rise over the first points; deltas are live (D1) and unaffected.                                                                                                                                                            |
+| Digest               | storefront: enabled, email, `['maya@northwind-labs.example']`, Monday, one `DigestDelivery` sent last Monday. api: enabled, Slack, webhook `http://localhost:4830/slack/hooks/T000/B000/demo` encrypted with the secret box when `TOKEN_ENCRYPTION_KEY` or `AUTH_SECRET` is set (else skipped with a log line). mobile: disabled.                                                                                                                                                                                                                                                                                                |
 
 `wipe()` needs no change (all new tables cascade from `Installation`). After reseeding `revo_rate`, W2-0
 runs `e2e/dashboard.spec.ts` once (inside the web lock, phase rules aside: W2-0 runs alone) to prove the
@@ -2286,8 +2473,8 @@ Conventions for every package:
     `Error('scan not built')`, with the `ScanDeps` type of W2-C's contract),
     `apps/worker/src/scan/checkout.ts` (exports `CheckoutResult`, `RepoCheckout` and `ScanEnv` exactly as
     in 4.3 / W2-C, and `createGitCheckout(deps)` returning a checkout that throws `Error('checkout not
-    built')`), `apps/worker/src/review/reviewers.ts` (`syncPullRequestReviews(prisma, octokit, ref, pr,
-    opts?: { refreshPr?: boolean })` no-op),
+built')`), `apps/worker/src/review/reviewers.ts` (`syncPullRequestReviews(prisma, octokit, ref, pr,
+opts?: { refreshPr?: boolean })` no-op),
     `W/components/rules/rules-panel.tsx` (`RulesPanel({ repoId, canEdit })` → null),
     `W/components/checks/checks-panel.tsx` (`ChecksPanel`), `W/components/code-health/code-health-tab.tsx`
     (`CodeHealthTab({ repoId, canEdit })`), `W/components/digest/digest-settings.tsx` (`DigestSettings({ repoId })`)
@@ -2305,8 +2492,8 @@ Conventions for every package:
   # web lock, port 3831: build with DATABASE_URL=$R, E2E_DATABASE_URL=$R P --filter @revo/web test:e2e e2e/dashboard.spec.ts (seed counts unchanged)
   ```
   Never touch `revo_dev`. **First line of the hand-off:** `Until you run "pnpm db:deploy" (your usual
-  .env, revo_dev), the dev app and worker on revo_dev fail: the Prisma client now expects the wave 2
-  columns.` Also list the stale PRs and the impact equation per repo that the seed produced.
+.env, revo_dev), the dev app and worker on revo_dev fail: the Prisma client now expects the wave 2
+columns.` Also list the stale PRs and the impact equation per repo that the seed produced.
 
 #### W2-A · Repo page: Summary, Review quality, Flow (port 3851)
 
@@ -2346,12 +2533,12 @@ Conventions for every package:
   `healthy()` checks both workers; `shutdown()` closes both workers and the queue before
   `prisma.$disconnect()`; keep the `worker ready` log line after both are ready. Processor parses
   `InsightsJobPayloadSchema`; `scan` → `runScanJob`; `flow-sync` → `syncPullRequestReviews(…, { refreshPr:
-  true })` per PR; errors: network → retry, others `UnrecoverableError`. `snapshot-prune` added to the 6 h
+true })` per PR; errors: network → retry, others `UnrecoverableError`. `snapshot-prune` added to the 6 h
   prune timer. Tests and the manual run remove both schedulers (`removeJobScheduler`) and obliterate their
   throwaway-prefix queues on teardown.
 - **Verify:** `P --filter @revo/worker typecheck lint test` (Redis db 7, random prefix, revo_test);
   `P --filter @revo/mock-github test`; a manual run with `DATABASE_URL=$R REVO_ENGINE=fake
-  DIGEST_TRANSPORT=log REVO_QUEUE_PREFIX=revo-w2b P --filter @revo/worker dev` that enqueues one `digest`
+DIGEST_TRANSPORT=log REVO_QUEUE_PREFIX=revo-w2b P --filter @revo/worker dev` that enqueues one `digest`
   test job for storefront and shows the written file (the cron schedulers do not fire on start, so no scan
   runs); then stop the worker and remove the `revo-w2b` schedulers and jobs.
 
@@ -2366,11 +2553,11 @@ Conventions for every package:
   `tools/mock-github/test/registry.test.ts`.
 - **Depends on:** W2-0.
 - **Contract:** `runScanJob(payload: Extract<InsightsJobPayload, { kind: 'scan' }>, deps: { prisma;
-  github: GithubApp; checkout: RepoCheckout; http: typeof fetch; env: ScanEnv; log; now? }): Promise<void>`
+github: GithubApp; checkout: RepoCheckout; http: typeof fetch; env: ScanEnv; log; now? }): Promise<void>`
   — marks both `RepoScan` rows running, writes `data`/`dataAt`/`status`/`error` per kind, never throws
   for analysis errors (only for retryable network/GitHub errors), always cleans the temp dir.
 - **Verify:** `P --filter @revo/worker test -- scan` and the whole worker suite; `P --filter
-  @revo/mock-github test`; a check that `ps`-visible argv of the spawned git never contains the token
+@revo/mock-github test`; a check that `ps`-visible argv of the spawned git never contains the token
   (spawn spy in the test).
 
 #### W2-DE · Review pipeline: rules, checks, PR flow fields (no web port)
@@ -2381,7 +2568,7 @@ Conventions for every package:
   GraphQL, resolved threads → disabled suggestions only, App-resolved threads ignored, suggestion deleted
   on fix), 4.7 engine/worker/GitHub sides, 4.2 data (payload schema with sizes and `updated_at`, both PR
   writers store `githubUpdatedAt`, `syncPullRequestReviews` with `refreshPr`, mock `GET
-  …/pulls/:n/reviews`), mock `GET /repos/:owner/:repo` (4.3 size gate), eval cases.
+…/pulls/:n/reviews`), mock `GET /repos/:owner/:repo` (4.3 size gate), eval cases.
 - **Owns:** `packages/review/**`, `eval/**`, `packages/github/**` except `src/{client,repos}.ts` (after
   W2-0 hands off),
   `apps/worker/src/review/**` (incl. `reviewers.ts`), `apps/worker/test/{review-job,tracking,reviewers,checks}.test.ts`
@@ -2454,27 +2641,27 @@ Conventions for every package:
 
 ### Ownership at a glance
 
-| Path | W1-0 | W1-A | W1-B | W1-C | W1-D | W1-E | W1-Z | W2-0 | W2-A | W2-B | W2-C | W2-DE | W2-F | W2-G | W2-Z |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `packages/shared/**` | ● | | | | | | | ● | | | | | | | |
-| `packages/db/**` | seed guard, migrate-scratch | | | | | | | ● | | | | | | | |
-| `packages/review/**`, `eval/**` | | | | | | | | | | | | ● | | | |
-| `packages/github/**` | | | | | | | | client, pulls, repos, index | | | | rest (+ pulls, index after W2-0) | | | |
-| `apps/worker/src/review/**` | | | | | | | | reviewers placeholder | | | | ● | | | |
-| `apps/worker/src/{index,insights,digest}` | | | | | | | | env | | ● | | | | | |
-| `apps/worker/src/scan/**` | | | | | | | | placeholders (run, checkout) | | | ● | | | | |
-| `W/components/dashboard/chart-legend.tsx` | `href` | | | | | ● | | | | | | | | | |
-| `W/app/(app)/{overview,trends}/loading.tsx` | | | ● | | | | | | | | | | | | |
-| `apps/web/e2e/support/**` | | | | | | | | | | | | | | | ● |
-| `W/components/revo/**`, `ui/*` (listed) | ● | command.tsx | | | | | | | | | | | | | |
-| `W/components/layout/**` | breadcrumb, page-header, app-shell | command-menu | | | | all but command-menu, breadcrumb | | | | | | | | | |
-| `W/components/repo-page/**` | | ● | | | | | | | ● | | | | | | |
-| `W/components/{overview,trends}/**` | | | ● | | | | | | | | | | overview | | |
-| `W/components/{prs,pr-detail}/**` | | | | ● | | | | | | | | | ● | | |
-| `W/components/repos/**` | | | | | ● | | | | | | | | | ● | |
-| `W/components/{dashboard,shared,marketing}/**` | | | | | | ● | | | | | | | | | |
-| `apps/web/e2e/` old specs | config, pipeline L246 | | | | | | ● | | | | | | | | ● |
-| `AGENTS.md` | ● | | | | | | ● | ● | | | | | | | ● |
+| Path                                           |                W1-0                |     W1-A     | W1-B | W1-C | W1-D |               W1-E               | W1-Z |             W2-0             | W2-A | W2-B | W2-C |              W2-DE               |   W2-F   | W2-G | W2-Z |
+| ---------------------------------------------- | :--------------------------------: | :----------: | :--: | :--: | :--: | :------------------------------: | :--: | :--------------------------: | :--: | :--: | :--: | :------------------------------: | :------: | :--: | :--: |
+| `packages/shared/**`                           |                 ●                  |              |      |      |      |                                  |      |              ●               |      |      |      |                                  |          |      |      |
+| `packages/db/**`                               |    seed guard, migrate-scratch     |              |      |      |      |                                  |      |              ●               |      |      |      |                                  |          |      |      |
+| `packages/review/**`, `eval/**`                |                                    |              |      |      |      |                                  |      |                              |      |      |      |                ●                 |          |      |      |
+| `packages/github/**`                           |                                    |              |      |      |      |                                  |      | client, pulls, repos, index  |      |      |      | rest (+ pulls, index after W2-0) |          |      |      |
+| `apps/worker/src/review/**`                    |                                    |              |      |      |      |                                  |      |    reviewers placeholder     |      |      |      |                ●                 |          |      |      |
+| `apps/worker/src/{index,insights,digest}`      |                                    |              |      |      |      |                                  |      |             env              |      |  ●   |      |                                  |          |      |      |
+| `apps/worker/src/scan/**`                      |                                    |              |      |      |      |                                  |      | placeholders (run, checkout) |      |      |  ●   |                                  |          |      |      |
+| `W/components/dashboard/chart-legend.tsx`      |               `href`               |              |      |      |      |                ●                 |      |                              |      |      |      |                                  |          |      |      |
+| `W/app/(app)/{overview,trends}/loading.tsx`    |                                    |              |  ●   |      |      |                                  |      |                              |      |      |      |                                  |          |      |      |
+| `apps/web/e2e/support/**`                      |                                    |              |      |      |      |                                  |      |                              |      |      |      |                                  |          |      |  ●   |
+| `W/components/revo/**`, `ui/*` (listed)        |                 ●                  | command.tsx  |      |      |      |                                  |      |                              |      |      |      |                                  |          |      |      |
+| `W/components/layout/**`                       | breadcrumb, page-header, app-shell | command-menu |      |      |      | all but command-menu, breadcrumb |      |                              |      |      |      |                                  |          |      |      |
+| `W/components/repo-page/**`                    |                                    |      ●       |      |      |      |                                  |      |                              |  ●   |      |      |                                  |          |      |      |
+| `W/components/{overview,trends}/**`            |                                    |              |  ●   |      |      |                                  |      |                              |      |      |      |                                  | overview |      |      |
+| `W/components/{prs,pr-detail}/**`              |                                    |              |      |  ●   |      |                                  |      |                              |      |      |      |                                  |    ●     |      |      |
+| `W/components/repos/**`                        |                                    |              |      |      |  ●   |                                  |      |                              |      |      |      |                                  |          |  ●   |      |
+| `W/components/{dashboard,shared,marketing}/**` |                                    |              |      |      |      |                ●                 |      |                              |      |      |      |                                  |          |      |      |
+| `apps/web/e2e/` old specs                      |       config, pipeline L246        |              |      |      |      |                                  |  ●   |                              |      |      |      |                                  |          |      |  ●   |
+| `AGENTS.md`                                    |                 ●                  |              |      |      |      |                                  |  ●   |              ●               |      |      |      |                                  |          |      |  ●   |
 
 ---
 
