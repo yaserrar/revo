@@ -6,6 +6,8 @@ import { manifestRoutes } from './routes/manifest';
 import { appRoutes } from './routes/app';
 import { appDebugRoutes } from './routes/app-debug';
 import { oauthRoutes } from './routes/oauth';
+import { osvRoutes } from './routes/osv';
+import { registryRoutes } from './routes/registry';
 import { userRoutes } from './routes/user';
 import { MockState } from './state';
 
@@ -51,6 +53,8 @@ export function createMockGithubServer({
     ...appDebugRoutes(app),
     ...anthropicRoutes(),
     ...manifestRoutes(),
+    ...osvRoutes(),
+    ...registryRoutes(),
     ...extraRoutes,
   ];
   return {
