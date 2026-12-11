@@ -10,6 +10,8 @@ import { transformJSONSchema } from '@anthropic-ai/sdk/lib/transform-json-schema
 import { z } from 'zod';
 import {
   CategorySchema,
+  CHECK_REASON_MAX,
+  CHECK_STATUSES,
   FindingSchema,
   REPLACEMENT_MAX_CHARS,
   REVIEW_LIMITS,
@@ -17,9 +19,9 @@ import {
   VERIFICATION_OUTCOMES,
   VerificationSchema,
   type Finding,
-  type Verification,
 } from '@revo/shared';
 import type Anthropic from '@anthropic-ai/sdk';
+import type { CheckResult, RuleVerification } from '../types';
 
 export const FINDINGS_TOOL_NAME = 'report_findings';
 export const VERIFICATIONS_TOOL_NAME = 'report_verifications';
@@ -51,10 +53,25 @@ const ModelFindingSchema = z.object({
   confidence: z.number().describe('0 to 1: how sure you are this is a real defect.'),
 });
 
+const ModelCheckSchema = z.object({
+  checkId: z.string().describe('Id of the custom check, as in the context.'),
+  reason: z
+    .string()
+    .describe(
+      'Why it passes, fails or does not apply, naming the code that decides it. Under 400 characters.',
+    ),
+  status: z.enum(CHECK_STATUSES),
+  file: z.string().nullable().describe('Changed file that breaks the check; null otherwise.'),
+  line: z.number().int().nullable().describe('Line in the NEW file that breaks the check; null otherwise.'),
+});
+
 const ModelFindingsSchema = z.object({
   findings: z
     .array(ModelFindingSchema)
     .describe('At most 10 findings, most important first. Empty when nothing meets the bar.'),
+  checks: z
+    .array(ModelCheckSchema)
+    .describe('One entry per custom check id of the repository; empty when it has none.'),
 });
 
 const ModelVerificationSchema = z.object({
@@ -70,6 +87,10 @@ const ModelVerificationSchema = z.object({
     .describe(
       'For a finding with a replacement: true only if applying it exactly fixes the problem and breaks nothing; null when there is none.',
     ),
+  suppressedByRule: z
+    .string()
+    .nullable()
+    .describe('Id of the learned rule a rejected finding falls under; null otherwise.'),
 });
 
 const ModelVerificationsSchema = z.object({
@@ -82,9 +103,10 @@ const ModelVerificationsSchema = z.object({
  */
 const ParsedFindingsSchema = z.object({
   findings: z.array(ModelFindingSchema.partial({ replacement: true })),
+  checks: z.array(ModelCheckSchema.partial({ file: true, line: true })).optional(),
 });
 const ParsedVerificationsSchema = z.object({
-  verifications: z.array(ModelVerificationSchema.partial({ replacementSafe: true })),
+  verifications: z.array(ModelVerificationSchema.partial({ replacementSafe: true, suppressedByRule: true })),
 });
 
 /** Drops the safe-integer bounds Zod adds to every `.int()`: they say nothing to the model. */
@@ -153,8 +175,62 @@ function replacementField(value: string | null | undefined): { replacement?: str
   return code.length <= REPLACEMENT_MAX_CHARS ? { replacement: code } : {};
 }
 
-/** Normalises and validates pass 1's tool input. */
-export function parseFindingsInput(input: unknown): ParseResult<Finding[]> {
+/** Reason of a check the answer left out: filled in, never retried (no extra spend). */
+export const CHECK_NOT_EVALUATED = 'Not evaluated in this review.';
+
+/** An id as the context shows it (`check-<id>`, `rule-<id>`) or bare, back to the bare id. */
+const bareId = (value: string, prefix: string) => {
+  const id = value.trim();
+  return id.startsWith(prefix) ? id.slice(prefix.length) : id;
+};
+
+/**
+ * One result per check id, in the order given: unknown and repeated ids are
+ * dropped, reasons cut, `./` stripped from paths, and a check the answer left
+ * out is `not_applicable` with {@link CHECK_NOT_EVALUATED}.
+ */
+function checkResults(
+  answers: readonly {
+    checkId: string;
+    reason: string;
+    status: CheckResult['status'];
+    file?: string | null;
+    line?: number | null;
+  }[],
+  checkIds: readonly string[],
+): CheckResult[] {
+  const known = new Set(checkIds);
+  const byId = new Map<string, CheckResult>();
+  for (const a of answers) {
+    const checkId = bareId(a.checkId, 'check-');
+    if (!known.has(checkId) || byId.has(checkId)) continue;
+    const file = typeof a.file === 'string' ? a.file.trim().replace(/^\.?\//, '') : '';
+    const line = typeof a.line === 'number' && a.line >= 1 ? a.line : null;
+    byId.set(checkId, {
+      checkId,
+      status: a.status,
+      reason: cut(a.reason, CHECK_REASON_MAX) || CHECK_NOT_EVALUATED,
+      file: file || null,
+      line: file ? line : null,
+    });
+  }
+  return checkIds.map(
+    (checkId) =>
+      byId.get(checkId) ?? {
+        checkId,
+        status: 'not_applicable',
+        reason: CHECK_NOT_EVALUATED,
+        file: null,
+        line: null,
+      },
+  );
+}
+
+/** Normalises and validates pass 1's tool input: the findings, and one result per custom check id. */
+export function parseFindReport(
+  input: unknown,
+  checkIds: readonly string[] = [],
+): ParseResult<{ findings: Finding[]; checks: CheckResult[] }> {
   const raw = ParsedFindingsSchema.safeParse(input);
   if (!raw.success)
     return { ok: false, problem: `the input does not match the schema (${issues(raw.error)})` };
@@ -177,15 +253,29 @@ export function parseFindingsInput(input: unknown): ParseResult<Finding[]> {
     if (!parsed.success) return { ok: false, problem: `finding ${i} is invalid (${issues(parsed.error)})` };
     findings.push(parsed.data);
   }
-  return { ok: true, value: findings };
+  return { ok: true, value: { findings, checks: checkResults(raw.data.checks ?? [], checkIds) } };
 }
 
-/** Normalises and validates pass 2's tool input: one answer per finding index. */
-export function parseVerificationsInput(input: unknown, findingCount: number): ParseResult<Verification[]> {
+/** Pass 1's findings alone (a report without custom checks). */
+export function parseFindingsInput(input: unknown): ParseResult<Finding[]> {
+  const result = parseFindReport(input);
+  return result.ok ? { ok: true, value: result.value.findings } : result;
+}
+
+/**
+ * Normalises and validates pass 2's tool input: one answer per finding index.
+ * `suppressedByRule` is kept on a rejection only when it names one of `ruleIds`.
+ */
+export function parseVerificationsInput(
+  input: unknown,
+  findingCount: number,
+  ruleIds: readonly string[] = [],
+): ParseResult<RuleVerification[]> {
   const raw = ParsedVerificationsSchema.safeParse(input);
   if (!raw.success)
     return { ok: false, problem: `the input does not match the schema (${issues(raw.error)})` };
-  const byIndex = new Map<number, Verification>();
+  const rules = new Set(ruleIds);
+  const byIndex = new Map<number, RuleVerification>();
   for (const v of raw.data.verifications) {
     if (v.index < 0 || v.index >= findingCount || byIndex.has(v.index)) continue;
     const parsed = VerificationSchema.safeParse({
@@ -197,7 +287,13 @@ export function parseVerificationsInput(input: unknown, findingCount: number): P
     });
     if (!parsed.success)
       return { ok: false, problem: `answer ${v.index} is invalid (${issues(parsed.error)})` };
-    byIndex.set(v.index, parsed.data);
+    const rule = typeof v.suppressedByRule === 'string' ? bareId(v.suppressedByRule, 'rule-') : null;
+    byIndex.set(
+      v.index,
+      rule !== null && rules.has(rule) && parsed.data.outcome === 'rejected'
+        ? { ...parsed.data, suppressedByRule: rule }
+        : parsed.data,
+    );
   }
   const missing = Array.from({ length: findingCount }, (_, i) => i).filter((i) => !byIndex.has(i));
   if (missing.length > 0) return { ok: false, problem: `there is no answer for index ${missing.join(', ')}` };

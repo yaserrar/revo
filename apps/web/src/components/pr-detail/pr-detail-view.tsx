@@ -153,7 +153,14 @@ function PrDetail({ data, login }: { data: PullRequestDetailDto; login: string }
                     <p className="text-sm text-ink-soft">Confirmed by a second pass · sorted by severity</p>
                   </div>
                   {d.findings.map((f, i) => (
-                    <FindingCard key={f.id} finding={f} position={i} reviewId={review.id} login={login} />
+                    <FindingCard
+                      key={f.id}
+                      finding={f}
+                      position={i}
+                      reviewId={review.id}
+                      repoId={data.repo.id}
+                      login={login}
+                    />
                   ))}
                 </section>
               )}
@@ -164,7 +171,7 @@ function PrDetail({ data, login }: { data: PullRequestDetailDto; login: string }
                   select(rid);
                 }}
               />
-              <RejectedFindings items={d.rejected} />
+              <RejectedFindings items={d.rejected} hiddenByRules={d.hiddenByRules} repoId={data.repo.id} />
             </>
           )}
         </div>

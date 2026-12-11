@@ -74,6 +74,7 @@ export function summaryInput(outcome: DoneOutcome, ctx: SummaryContext): Summary
     ),
     maxFindings: ctx.settings.maxFindings,
     rejectedCount: outcome.rejected.length,
+    rejectedByRules: outcome.rejected.filter((f) => f.suppressedByRuleId !== undefined).length,
     categories: ctx.settings.categories,
     reviewedFiles: ctx.files.map((f) => f.path).filter((p) => !skipped.has(p)),
     notReviewed: outcome.skippedFiles,

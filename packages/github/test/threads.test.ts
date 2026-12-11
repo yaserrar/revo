@@ -35,6 +35,7 @@ describe('listReviewThreads', () => {
     const thread = (id: string, commentId: number | null, resolved = false) => ({
       id,
       isResolved: resolved,
+      resolvedBy: resolved ? { login: 'jonas', databaseId: 2 } : null,
       comments: {
         nodes: [
           {
@@ -69,14 +70,17 @@ describe('listReviewThreads', () => {
         isResolved: false,
         commentId: 11,
         reactions: [{ content: 'THUMBS_UP', userId: 1, login: 'maya' }],
+        resolvedBy: null,
       },
       {
         threadId: 'T2',
         isResolved: true,
         commentId: 12,
         reactions: [{ content: 'THUMBS_UP', userId: 1, login: 'maya' }],
+        resolvedBy: { login: 'jonas', databaseId: 2 },
       },
     ]);
+    expect(graphql.mock.calls[0]![0]).toContain('resolvedBy { login databaseId }');
     expect(graphql.mock.calls[1]![1]).toMatchObject({ owner: 'a', repo: 'b', number: 7, after: 'c1' });
   });
 });

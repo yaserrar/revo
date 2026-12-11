@@ -115,6 +115,25 @@ export async function locatePriors(
   };
 }
 
+/**
+ * Findings a person dismissed by resolving their thread (resolution
+ * `dismissed`) whose flagged lines are gone at the new head: the author fixed
+ * the code and resolved the thread before Revo's next review saw the fix.
+ * They count as fixed, and their rule suggestions go (spec 4.6).
+ */
+export async function fixedAfterResolve(
+  prisma: PrismaClient,
+  located: readonly Pick<LocatedPrior, 'id' | 'dismissed' | 'located'>[],
+): Promise<string[]> {
+  const gone = located.filter((p) => p.dismissed && p.located === null).map((p) => p.id);
+  if (gone.length === 0) return [];
+  const rows = await prisma.finding.findMany({
+    where: { id: { in: gone }, resolution: 'dismissed' },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
 /** Resolves the threads Revo opened for findings the new commits fixed. Returns how many were resolved. */
 export async function resolveFixedThreads(
   octokit: GithubClient,
@@ -142,11 +161,13 @@ export async function resolveFixedThreads(
  */
 export async function sweepFeedback(deps: { prisma: PrismaClient; github: GithubApp; log: Logger }) {
   const due = await feedbackDue(deps.prisma);
+  if (due.length === 0) return { due: 0, synced: 0 };
+  const app = await deps.github.identity();
   let synced = 0;
   for (const pr of due) {
     try {
       const octokit = await deps.github.installation(Number(pr.repo.installation.githubId));
-      await syncPullRequestFeedback(deps.prisma, octokit, repoRef(pr.repo.fullName), pr);
+      await syncPullRequestFeedback(deps.prisma, octokit, repoRef(pr.repo.fullName), pr, { app });
       synced++;
     } catch (err) {
       deps.log.warn(

@@ -2,17 +2,21 @@
 import {
   rangesOverlap,
   REPLACEMENT_MAX_LINES,
+  ruleMatches,
   SEVERITY_RANK,
   type Category,
   type Finding,
+  type LearnedRule,
   type Severity,
-  type Verification,
 } from '@revo/shared';
+import type { RuleVerification } from './types';
 
 export type JudgedFinding = Finding & {
   originalSeverity: Severity | null;
   confirmed: boolean;
   reason: string;
+  /** The learned rule that rejected it (pass 2 named it, or the rule filter matched). */
+  suppressedByRuleId?: string;
 };
 
 /**
@@ -22,7 +26,7 @@ export type JudgedFinding = Finding & {
  */
 export function applyVerifications(
   findings: readonly Finding[],
-  verifications: readonly Verification[],
+  verifications: readonly RuleVerification[],
   { reviewedPaths, categories }: { reviewedPaths: ReadonlySet<string>; categories: readonly Category[] },
 ): JudgedFinding[] {
   const byIndex = new Map(verifications.map((v) => [v.index, v]));
@@ -62,7 +66,43 @@ export function applyVerifications(
       originalSeverity: lowered ? finding.severity : null,
       confirmed: v.outcome === 'confirmed',
       reason: v.reason,
+      ...(v.outcome === 'rejected' && v.suppressedByRule !== undefined
+        ? { suppressedByRuleId: v.suppressedByRule }
+        : {}),
     };
+  });
+}
+
+/** Why the rule filter rejected a finding. */
+export function learnedRuleReason(rule: Pick<LearnedRule, 'text'>): string {
+  return `Matches a rule learned from this repo: ${rule.text}`;
+}
+
+/** The first rule (newest first, as sent) that covers a finding, if any. */
+export function matchingRule<R extends LearnedRule>(
+  rules: readonly R[],
+  finding: Pick<Finding, 'title' | 'category' | 'file'>,
+): R | undefined {
+  return rules.find((r) => ruleMatches(r, finding));
+}
+
+/**
+ * The deterministic rule filter, after pass 2 and for every engine: a
+ * confirmed finding that a learned rule matches (`ruleMatches`) becomes
+ * rejected, with the rule's text as the reason and its id. A model that
+ * obeyed the rule in pass 1 leaves no record; this catches the rest.
+ */
+export function applyLearnedRules<T extends JudgedFinding>(
+  judged: readonly T[],
+  rules: readonly LearnedRule[],
+): T[] {
+  if (rules.length === 0) return [...judged];
+  return judged.map((f) => {
+    if (!f.confirmed) return f;
+    const rule = matchingRule(rules, f);
+    return rule
+      ? { ...f, confirmed: false, reason: learnedRuleReason(rule), suppressedByRuleId: rule.id }
+      : f;
   });
 }
 

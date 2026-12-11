@@ -22,13 +22,19 @@ import {
   type PullRequestInfo,
   type RepoRef,
 } from '@revo/github';
-import { reconcileWithPrior, reviewChanges, type ReviewEngine, type ReviewSettingsInput } from '@revo/review';
+import {
+  reconcileWithPrior,
+  reviewChanges,
+  type ReviewEngine,
+  type ReviewSettingsInput,
+} from '@revo/review';
 import {
   CategorySchema,
   DEFAULT_REPO_SETTINGS,
   globError,
   ModelIdSchema,
   type AiSource,
+  type LearnedRule,
   type ReviewJobPayload,
   type SkipReason,
 } from '@revo/shared';
@@ -55,7 +61,7 @@ import {
   type LoadedRepo,
   type SpentUsage,
 } from './store';
-import { loadPriorFindings, locatePriors, resolveFixedThreads } from './track';
+import { fixedAfterResolve, loadPriorFindings, locatePriors, resolveFixedThreads } from './track';
 
 export type ReviewDeps = {
   prisma: PrismaClient;
@@ -114,6 +120,19 @@ function engineSettings(repo: LoadedRepo): ReviewSettingsInput & {
 }
 
 /**
+ * The repo's enabled learned rules as reviews receive them (newest first, at
+ * most MAX_PROMPT_RULES; spec 4.6). A rule with a category Revo no longer
+ * knows is left out rather than widened to every category.
+ */
+export function learnedRules(repo: Pick<LoadedRepo, 'rules'>): LearnedRule[] {
+  return repo.rules.flatMap((r): LearnedRule[] => {
+    if (r.category === null) return [{ ...r, category: null }];
+    const category = CategorySchema.safeParse(r.category);
+    return category.success ? [{ ...r, category: category.data }] : [];
+  });
+}
+
+/**
  * Runs one review job (spec 7): sync the PR from GitHub, review its current
  * head (older queued commits are superseded), apply the skip rules, run the
  * engine, post the summary comment, the inline comments and the check, then
@@ -136,6 +155,7 @@ export async function runReviewJob(
   }
   const ref = repoRef(repo.fullName);
   const settings = engineSettings(repo);
+  const rules = learnedRules(repo);
   const invalidGlobs = settings.ignoreGlobs.filter((g) => globError(g) !== null);
   if (invalidGlobs.length > 0)
     log.warn({ repo: repo.fullName, count: invalidGlobs.length }, 'invalid ignore patterns left out');
@@ -281,10 +301,13 @@ export async function runReviewJob(
       recent,
     );
     // GitHub feedback first: problems people dismissed are neither carried over nor posted again.
-    const sync = await syncPullRequestFeedback(prisma, octokit, ref, {
-      id: pr.id,
-      number: live.number,
-    }).catch((err: unknown) => {
+    const sync = await syncPullRequestFeedback(
+      prisma,
+      octokit,
+      ref,
+      { id: pr.id, number: live.number, repoId: repo.id, author: pr.author },
+      { app },
+    ).catch((err: unknown) => {
       log.warn({ pr: live.number, err: errorText(err) }, 'could not read GitHub feedback');
       return null;
     });
@@ -298,6 +321,7 @@ export async function runReviewJob(
       engine: choice.engine,
       readFile,
       searchUsages: codeSearcher(octokit, ref),
+      rules,
     });
     if (outcome.status === 'done') spent = spentFrom(outcome.usage);
     // Why the model differs from the repo's choice comes first in the notes.
@@ -315,17 +339,20 @@ export async function runReviewJob(
     }
 
     // The previous review's open problems: found again, still in the code, or fixed by the new commits.
-    const tracked =
+    // Problems a person resolved on GitHub whose lines are now gone were fixed after all.
+    const { tracked, resolvedFixed } =
       priors.length > 0
-        ? await locatePriors(priors, files, readFile).then(({ located, contents }) =>
-            reconcileWithPrior(outcome, located, {
+        ? await locatePriors(priors, files, readFile).then(async ({ located, contents }) => ({
+            tracked: reconcileWithPrior(outcome, located, {
               threshold: settings.threshold,
               contents,
               categories: settings.categories,
               ignoreGlobs: settings.ignoreGlobs.filter((g) => globError(g) === null),
+              rules,
             }),
-          )
-        : { outcome, fixed: [], commentIds: new Map<number, number>() };
+            resolvedFixed: await fixedAfterResolve(prisma, located),
+          }))
+        : { tracked: { outcome, fixed: [], commentIds: new Map<number, number>() }, resolvedFixed: [] };
     const done = tracked.outcome;
     const resolvedThreads = sync ? await resolveFixedThreads(octokit, tracked.fixed, sync.threads, log) : 0;
 
@@ -386,8 +413,9 @@ export async function runReviewJob(
       posted,
       summaryCommentId,
       aiSource: choice.aiSource,
-      fixedFindingIds: tracked.fixed.map((f) => f.id),
+      fixedFindingIds: [...tracked.fixed.map((f) => f.id), ...resolvedFixed],
       headSha: live.headSha,
+      ruleIds: rules.map((r) => r.id),
     });
     spent = null;
     log.info(
@@ -398,7 +426,8 @@ export async function runReviewJob(
         score: done.score,
         findings: done.findings.length,
         rejected: done.rejected.length,
-        fixed: tracked.fixed.length,
+        hiddenByRules: done.rejected.filter((f) => f.suppressedByRuleId !== undefined).length,
+        fixed: tracked.fixed.length + resolvedFixed.length,
         resolvedThreads,
         inline: posted.size,
         costUsd: outcome.usage.costUsd,

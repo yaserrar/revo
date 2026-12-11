@@ -16,7 +16,14 @@ export {
   type CallUsage,
   type ModelPrice,
 } from './pricing';
-export { fakeEngine } from './engines/fake';
+export { FAKE_CHECK_UNSUPPORTED, fakeCheckResult, fakeEngine } from './engines/fake';
+export {
+  CHECK_NOT_EVALUATED,
+  parseFindReport,
+  parseFindingsInput,
+  parseVerificationsInput,
+  type ParseResult,
+} from './engines/tool-schemas';
 export {
   createClaudeEngine,
   responseUsage,
@@ -74,23 +81,35 @@ export {
 } from './related';
 export { applyPatch, isPatchApplied, renderNumberedLines, renderNumberedPatch } from './patch';
 export { CHARS_PER_TOKEN, estimateTokens } from './tokens';
-export { SYSTEM_PROMPT } from './prompts';
-export { applyVerifications, dedupeFindings, selectConfirmed, usableReplacement } from './postprocess';
+export { SYSTEM_PROMPT, renderCustomChecks, renderLearnedRules, repoSystemBlocks } from './prompts';
+export {
+  applyLearnedRules,
+  applyVerifications,
+  dedupeFindings,
+  learnedRuleReason,
+  matchingRule,
+  selectConfirmed,
+  usableReplacement,
+} from './postprocess';
 export { buildSnippet, type Snippet } from './snippet';
 export { parseGitDiff } from './git-diff';
 export type {
   ChangedFile,
   ChangedFileStatus,
+  CheckResult,
+  CustomCheck,
   EngineContext,
   FindResult,
   PrInfo,
   RelatedFile,
   ReviewEngine,
+  ReviewCheckOutcome,
   ReviewInput,
   ReviewOutcome,
   ReviewSettingsInput,
   ReviewUsage,
   ReviewedFinding,
+  RuleVerification,
   SkippedFile,
   SkippedFileReason,
   UsageSearch,

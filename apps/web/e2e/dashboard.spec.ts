@@ -100,7 +100,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
     const rejected = page.getByRole('button', { name: /Rejected by verification/ });
     if (await rejected.count()) {
       await rejected.click();
-      await expect(page.getByText('Why it was rejected').first()).toBeVisible();
+      await expect(page.getByText(/Why it was rejected|Hidden by rule/).first()).toBeVisible();
     }
     await expect(page.getByText('Run details')).toBeVisible();
     await expect(page.getByText('Tokens in')).toBeVisible();

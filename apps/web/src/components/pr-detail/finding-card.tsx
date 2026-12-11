@@ -18,11 +18,13 @@ export function FindingCard({
   finding,
   position,
   reviewId,
+  repoId,
   login,
 }: {
   finding: FindingDto;
   position: number;
   reviewId: string;
+  repoId: string;
   login: string;
 }) {
   const f = finding;
@@ -105,7 +107,7 @@ export function FindingCard({
       </div>
 
       <footer className="border-t border-border bg-paper-sunken/60 px-5 py-4 sm:px-7">
-        <FeedbackBar finding={f} reviewId={reviewId} login={login} />
+        <FeedbackBar finding={f} reviewId={reviewId} repoId={repoId} login={login} />
       </footer>
     </motion.article>
   );

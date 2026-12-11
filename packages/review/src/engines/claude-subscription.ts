@@ -30,7 +30,7 @@ import { addUsage, ZERO_USAGE, type CallUsage } from '../pricing';
 import {
   correctionMessage,
   findTask,
-  renderInstructions,
+  repoSystemBlocks,
   structuredOutputNote,
   SYSTEM_PROMPT,
   verifyTask,
@@ -39,7 +39,7 @@ import type { EngineContext, FindResult, ReviewEngine, VerifyResult } from '../t
 import type { ClaudeCallEvent, ClaudeEffort } from './claude';
 import {
   FINDINGS_TOOL_NAME,
-  parseFindingsInput,
+  parseFindReport,
   parseVerificationsInput,
   REPORT_INPUT_SCHEMAS,
   VERIFICATIONS_TOOL_NAME,
@@ -195,11 +195,15 @@ export function createClaudeSubscriptionEngine(options: ClaudeSubscriptionEngine
     toolName: ReportToolName,
     controller: AbortController,
   ): Options {
-    const instructions = renderInstructions(ctx.settings.instructions);
+    const repoBlocks = repoSystemBlocks({
+      instructions: ctx.settings.instructions,
+      rules: ctx.rules,
+      checks: ctx.checks,
+    });
     return {
       cwd,
       model: ctx.model,
-      systemPrompt: instructions ? `${SYSTEM_PROMPT}\n\n${instructions}` : SYSTEM_PROMPT,
+      systemPrompt: [SYSTEM_PROMPT, ...repoBlocks].join('\n\n'),
       thinking: { type: 'adaptive' },
       effort,
       outputFormat: {
@@ -284,23 +288,25 @@ export function createClaudeSubscriptionEngine(options: ClaudeSubscriptionEngine
     kind: 'claude',
 
     async find(ctx: EngineContext): Promise<FindResult> {
+      const checkIds = (ctx.checks ?? []).map((c) => c.id);
       const { value, usage } = await runPass(
         'find',
         ctx,
-        findTask(ctx.settings.categories),
+        findTask(ctx.settings.categories, checkIds),
         FINDINGS_TOOL_NAME,
-        (input) => parseFindingsInput(input),
+        (input) => parseFindReport(input, checkIds),
       );
-      return { findings: value, usage };
+      return { findings: value.findings, checks: value.checks, usage };
     },
 
     async verify(ctx: EngineContext, findings: Finding[]): Promise<VerifyResult> {
+      const ruleIds = (ctx.rules ?? []).map((r) => r.id);
       const { value, usage } = await runPass(
         'verify',
         ctx,
-        verifyTask(findings),
+        verifyTask(findings, ruleIds.length > 0),
         VERIFICATIONS_TOOL_NAME,
-        (input) => parseVerificationsInput(input, findings.length),
+        (input) => parseVerificationsInput(input, findings.length, ruleIds),
       );
       return { verifications: value, usage };
     },

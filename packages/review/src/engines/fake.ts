@@ -5,9 +5,25 @@
  * dashboard shows plausible tokens and cost. Same input, same output.
  * Select it with REVO_ENGINE=fake.
  */
-import { parsePatch, type Category, type Finding, type Severity, type Verification } from '@revo/shared';
+import {
+  CHECK_REASON_MAX,
+  parsePatch,
+  ruleMatches,
+  type Category,
+  type Finding,
+  type Severity,
+} from '@revo/shared';
 import type { CallUsage } from '../pricing';
-import type { ChangedFile, EngineContext, FindResult, ReviewEngine, VerifyResult } from '../types';
+import type {
+  ChangedFile,
+  CheckResult,
+  CustomCheck,
+  EngineContext,
+  FindResult,
+  ReviewEngine,
+  RuleVerification,
+  VerifyResult,
+} from '../types';
 
 type AddedLine = { line: number; text: string; before: string[] };
 
@@ -220,11 +236,88 @@ const SYSTEM_PROMPT_TOKENS = 2_400;
 /** The task block after the cached context (instructions for this pass). */
 const TASK_TOKENS = 150;
 
+/** Simulated output tokens per custom check answered in pass 1. */
+const CHECK_OUTPUT_TOKENS = 40;
+export const FAKE_CHECK_UNSUPPORTED = 'The offline test engine cannot evaluate this check.';
+
+/** A literal a check names: `code` in backticks, or a /regular expression/. */
+type CheckLiteral = { label: string; test: (line: string) => boolean };
+
+function checkLiterals(instructions: string): CheckLiteral[] {
+  const out: CheckLiteral[] = [];
+  for (const m of instructions.matchAll(/`([^`]+)`/g)) {
+    const literal = m[1]!;
+    out.push({ label: `\`${literal}\``, test: (line) => line.includes(literal) });
+  }
+  for (const m of instructions.matchAll(/(?:^|\s)\/((?:\\.|[^/\s])(?:\\.|[^/])*)\/(?=[\s.,;:)]|$)/g)) {
+    let re: RegExp;
+    try {
+      re = new RegExp(m[1]!);
+    } catch {
+      continue;
+    }
+    out.push({ label: `/${m[1]}/`, test: (line) => re.test(line) });
+  }
+  return out;
+}
+
+const FORBIDS = /\b(never|no|don't|do not|avoid|forbid|forbidden)\b/i;
+const REQUIRES = /\b(must|always|require|required|requires)\b/i;
+
+const cutReason = (text: string) =>
+  text.length <= CHECK_REASON_MAX ? text : `${text.slice(0, CHECK_REASON_MAX - 1).trimEnd()}…`;
+
+/**
+ * The fake engine's reading of a custom check: a backticked literal or a
+ * /regex/ from the instructions, and their polarity (never, no, avoid… forbid
+ * it; must, always, require… ask for it; forbidding wins). A forbidden literal
+ * on an added line fails at that line; a required literal absent from every
+ * added line fails without a line; otherwise it passes. No literal or no
+ * polarity word: not applicable.
+ */
+export function fakeCheckResult(
+  check: Pick<CustomCheck, 'id' | 'instructions'>,
+  files: readonly ChangedFile[],
+): CheckResult {
+  const literals = checkLiterals(check.instructions);
+  const base = { checkId: check.id, file: null, line: null };
+  if (literals.length === 0) return { ...base, status: 'not_applicable', reason: FAKE_CHECK_UNSUPPORTED };
+  const added = files.flatMap((f) => addedLinesOf(f).map((a) => ({ file: f.path, ...a })));
+  const names = literals.map((l) => l.label).join(', ');
+  const forbids = FORBIDS.test(check.instructions);
+  if (!forbids && !REQUIRES.test(check.instructions))
+    return { ...base, status: 'not_applicable', reason: FAKE_CHECK_UNSUPPORTED };
+  if (forbids) {
+    for (const a of added) {
+      const hit = literals.find((l) => l.test(a.text));
+      if (hit)
+        return {
+          checkId: check.id,
+          status: 'fail',
+          reason: cutReason(`${hit.label} appears on an added line of ${a.file}.`),
+          file: a.file,
+          line: a.line,
+        };
+    }
+    return { ...base, status: 'pass', reason: cutReason(`No added line uses ${names}.`) };
+  }
+  const missing = literals.filter((l) => !added.some((a) => l.test(a.text)));
+  if (missing.length > 0)
+    return {
+      ...base,
+      status: 'fail',
+      reason: cutReason(`No added line uses ${missing.map((l) => l.label).join(', ')}.`),
+    };
+  return { ...base, status: 'pass', reason: cutReason(`The added lines use ${names}.`) };
+}
+
 function contextTokens(ctx: EngineContext): number {
   const chars =
     ctx.pr.title.length +
     ctx.pr.body.length +
     ctx.settings.instructions.length +
+    (ctx.rules ?? []).reduce((n, r) => n + r.text.length, 0) +
+    (ctx.checks ?? []).reduce((n, c) => n + c.name.length + c.instructions.length, 0) +
     ctx.files.reduce((n, f) => n + (f.patch?.length ?? 0) + (f.newContent?.length ?? 0), 0) +
     ctx.related.reduce((n, r) => n + r.content.length, 0);
   return Math.ceil(chars / 4) + 400;
@@ -260,19 +353,29 @@ export const fakeEngine: ReviewEngine = {
     }
     findings.sort((a, b) => b.confidence - a.confidence);
     const kept = findings.slice(0, 10);
+    const checks = (ctx.checks ?? []).map((c) => fakeCheckResult(c, ctx.files));
     // Like the Claude engine: pass 1 writes the review context to the cache;
     // only the short task block after the cache breakpoint is plain input.
     const usage: CallUsage = {
       inputTokens: TASK_TOKENS,
-      outputTokens: 160 + 150 * kept.length,
+      outputTokens: 160 + 150 * kept.length + CHECK_OUTPUT_TOKENS * checks.length,
       cacheReadTokens: SYSTEM_PROMPT_TOKENS,
       cacheWriteTokens: contextTokens(ctx),
     };
-    return { findings: kept, usage };
+    return { findings: kept, checks, usage };
   },
 
   async verify(ctx: EngineContext, findings: Finding[]): Promise<VerifyResult> {
-    const verifications: Verification[] = findings.map((f, index) => {
+    const learned = ctx.rules ?? [];
+    const verifications: RuleVerification[] = findings.map((f, index) => {
+      const followed = learned.find((r) => ruleMatches(r, f));
+      if (followed)
+        return {
+          index,
+          outcome: 'rejected',
+          reason: `A rule learned from this repo says not to report this: ${followed.text}`.slice(0, 400),
+          suppressedByRule: followed.id,
+        };
       const rule = RULE_BY_TITLE.get(f.title);
       if (rule?.rejectReason) return { index, outcome: 'rejected', reason: rule.rejectReason };
       if (f.confidence < 0.6)

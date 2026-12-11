@@ -6,9 +6,9 @@
  * "Still in the code" is decided on the code itself, not by the model: the
  * flagged lines are searched in the file at the new head commit.
  */
-import { rangesOverlap, type Category, type Finding, type Severity } from '@revo/shared';
+import { rangesOverlap, type Category, type Finding, type LearnedRule, type Severity } from '@revo/shared';
 import { createIgnoreMatcher } from './files';
-import { compareFindings } from './postprocess';
+import { compareFindings, learnedRuleReason, matchingRule } from './postprocess';
 import { computeScore } from './score';
 import { buildSnippet } from './snippet';
 import type { ReviewedFinding, ReviewOutcome } from './types';
@@ -102,6 +102,8 @@ export type Reconciled = {
  * (they are already on GitHub). `contents` holds the files at the new head,
  * for the snippets of carried findings. Problems the repo's settings no longer
  * cover (category turned off, file now ignored) are neither carried nor fixed.
+ * A still-open problem that a learned rule now matches (a rule added after it
+ * was posted) is rejected with that rule instead of carried.
  */
 export function reconcileWithPrior(
   outcome: DoneOutcome,
@@ -111,12 +113,15 @@ export function reconcileWithPrior(
     contents,
     categories,
     ignoreGlobs = [],
+    rules = [],
   }: {
     threshold: number;
     contents: ReadonlyMap<string, string | null>;
     /** The repo's settings now: a problem in a category or file it no longer checks is let go. */
     categories?: readonly Category[];
     ignoreGlobs?: readonly string[];
+    /** The repo's learned rules now (enabled ones). */
+    rules?: readonly LearnedRule[];
   },
 ): Reconciled {
   const isIgnored = createIgnoreMatcher(ignoreGlobs);
@@ -125,6 +130,7 @@ export function reconcileWithPrior(
   const unmatched = new Set(priors.filter(inScope));
   const kept: { finding: ReviewedFinding; commentId: number | null }[] = [];
   const dismissedAgain: ReviewedFinding[] = [];
+  const hiddenByRules: ReviewedFinding[] = [];
 
   for (const n of outcome.findings) {
     const prior = [...unmatched].find((p) => isSameProblem(n, p));
@@ -154,16 +160,17 @@ export function reconcileWithPrior(
           )
         : { snippet: p.snippet, snippetStartLine: p.snippetStartLine };
     const { id: _id, githubCommentId, dismissed: _dismissed, located, ...finding } = p;
-    kept.push({
-      finding: {
-        ...finding,
-        ...located,
-        ...snippet,
-        index: 0,
-        reason: carriedReason(p.openSince),
-      },
-      commentId: githubCommentId,
-    });
+    const carried: ReviewedFinding = {
+      ...finding,
+      ...located,
+      ...snippet,
+      index: 0,
+      reason: carriedReason(p.openSince),
+    };
+    const rule = matchingRule(rules, carried);
+    if (rule)
+      hiddenByRules.push({ ...carried, reason: learnedRuleReason(rule), suppressedByRuleId: rule.id });
+    else kept.push({ finding: carried, commentId: githubCommentId });
   }
 
   const ordered = [...kept].sort((a, b) => compareFindings(a.finding, b.finding));
@@ -172,7 +179,7 @@ export function reconcileWithPrior(
   ordered.forEach((k, index) => {
     if (k.commentId !== null) commentIds.set(index, k.commentId);
   });
-  const rejected = [...outcome.rejected, ...dismissedAgain]
+  const rejected = [...outcome.rejected, ...dismissedAgain, ...hiddenByRules]
     .sort(compareFindings)
     .map((f, index) => ({ ...f, index }));
   const score = computeScore(findings, threshold);

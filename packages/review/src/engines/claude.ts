@@ -17,11 +17,11 @@ import Anthropic from '@anthropic-ai/sdk';
 import { type Finding } from '@revo/shared';
 import { ReviewEngineError, type ReviewEngineErrorCode } from '../errors';
 import { addUsage, callCostUsd, priceOf, roundUsd, ZERO_USAGE, type CallUsage } from '../pricing';
-import { correctionMessage, findTask, renderInstructions, SYSTEM_PROMPT, verifyTask } from '../prompts';
+import { correctionMessage, findTask, repoSystemBlocks, SYSTEM_PROMPT, verifyTask } from '../prompts';
 import type { EngineContext, FindResult, ReviewEngine, VerifyResult } from '../types';
 import {
   FINDINGS_TOOL_NAME,
-  parseFindingsInput,
+  parseFindReport,
   parseVerificationsInput,
   REPORT_TOOLS,
   VERIFICATIONS_TOOL_NAME,
@@ -116,7 +116,11 @@ export function createClaudeEngine(options: ClaudeEngineOptions = {}): ReviewEng
     (ctx.context.estimatedTokens > LARGE_CONTEXT_TOKENS ? LARGE_CONTEXT_MAX_TOKENS : DEFAULT_MAX_TOKENS);
 
   function request(ctx: EngineContext, task: string): Body {
-    const instructions = renderInstructions(ctx.settings.instructions);
+    const repoBlocks = repoSystemBlocks({
+      instructions: ctx.settings.instructions,
+      rules: ctx.rules,
+      checks: ctx.checks,
+    });
     return {
       model: ctx.model,
       max_tokens: maxTokensFor(ctx),
@@ -128,7 +132,7 @@ export function createClaudeEngine(options: ClaudeEngineOptions = {}): ReviewEng
       tool_choice: { type: 'auto' },
       system: [
         { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
-        ...(instructions ? [{ type: 'text' as const, text: instructions }] : []),
+        ...repoBlocks.map((text) => ({ type: 'text' as const, text })),
       ],
       messages: [
         {
@@ -206,23 +210,25 @@ export function createClaudeEngine(options: ClaudeEngineOptions = {}): ReviewEng
     kind: 'claude',
 
     async find(ctx: EngineContext): Promise<FindResult> {
+      const checkIds = (ctx.checks ?? []).map((c) => c.id);
       const { value, usage } = await runPass(
         'find',
         ctx,
-        findTask(ctx.settings.categories),
+        findTask(ctx.settings.categories, checkIds),
         FINDINGS_TOOL_NAME,
-        (input) => parseFindingsInput(input),
+        (input) => parseFindReport(input, checkIds),
       );
-      return { findings: value, usage };
+      return { findings: value.findings, checks: value.checks, usage };
     },
 
     async verify(ctx: EngineContext, findings: Finding[]): Promise<VerifyResult> {
+      const ruleIds = (ctx.rules ?? []).map((r) => r.id);
       const { value, usage } = await runPass(
         'verify',
         ctx,
-        verifyTask(findings),
+        verifyTask(findings, ruleIds.length > 0),
         VERIFICATIONS_TOOL_NAME,
-        (input) => parseVerificationsInput(input, findings.length),
+        (input) => parseVerificationsInput(input, findings.length, ruleIds),
       );
       return { verifications: value, usage };
     },

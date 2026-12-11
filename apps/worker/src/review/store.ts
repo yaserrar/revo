@@ -7,7 +7,12 @@ import {
 } from '@revo/db';
 import type { PullRequestInfo } from '@revo/github';
 import type { ReviewedFinding, ReviewOutcome } from '@revo/review';
-import type { AiSource, ReviewTrigger, SkipReason } from '@revo/shared';
+import {
+  MAX_PROMPT_RULES,
+  type AiSource,
+  type ReviewTrigger,
+  type SkipReason,
+} from '@revo/shared';
 
 type DoneOutcome = Extract<ReviewOutcome, { status: 'done' }>;
 
@@ -18,7 +23,16 @@ export type BilledAccount = Omit<FreeTierAccount, 'id'>;
 export function loadRepo(prisma: PrismaClient, repoGithubId: number) {
   return prisma.repo.findUnique({
     where: { githubId: BigInt(repoGithubId) },
-    include: { installation: true, settings: true },
+    include: {
+      installation: true,
+      settings: true,
+      rules: {
+        where: { enabled: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MAX_PROMPT_RULES,
+        select: { id: true, text: true, category: true, pathGlob: true, titleKey: true },
+      },
+    },
   });
 }
 export type LoadedRepo = NonNullable<Awaited<ReturnType<typeof loadRepo>>>;
@@ -278,6 +292,7 @@ function findingRow(
     githubCommentId: commentId === undefined ? null : BigInt(commentId),
     replacement: f.replacement ?? null,
     openSince: verified ? (f.openSince ?? null) : null,
+    suppressedByRuleId: verified ? null : (f.suppressedByRuleId ?? null),
   };
 }
 
@@ -299,20 +314,52 @@ export async function saveDone(
     posted: PostedFindings;
     summaryCommentId: number | null;
     aiSource: AiSource;
-    /** Findings of the previous review that this commit fixed. */
+    /**
+     * Findings of earlier reviews that this commit fixed: open ones, and ones a
+     * person resolved on GitHub before the push that removed their lines.
+     */
     fixedFindingIds?: readonly string[];
     /** The reviewed commit (where the fixes were seen). */
     headSha?: string;
+    /** Learned rules sent with this review (their `appliedCount` goes up by one). */
+    ruleIds?: readonly string[];
   },
 ) {
   const { outcome } = input;
   const now = new Date();
   const fixedIds = [...(input.fixedFindingIds ?? [])];
+  const ruleIds = [...(input.ruleIds ?? [])];
+  // A rule or check deleted while the review ran must not fail the save: its links are dropped.
+  const referenced = [
+    ...new Set(outcome.rejected.flatMap((f) => (f.suppressedByRuleId ? [f.suppressedByRuleId] : []))),
+  ];
+  const liveRules = new Set(
+    referenced.length > 0
+      ? (await prisma.repoRule.findMany({ where: { id: { in: referenced } }, select: { id: true } })).map(
+          (r) => r.id,
+        )
+      : [],
+  );
+  const rejected = outcome.rejected.map((f) =>
+    f.suppressedByRuleId && !liveRules.has(f.suppressedByRuleId)
+      ? { ...f, suppressedByRuleId: undefined }
+      : f,
+  );
   await prisma.$transaction([
     // A fix is the author agreeing with the finding: it counts as useful feedback.
     prisma.finding.updateMany({
-      where: { id: { in: fixedIds }, resolution: null },
+      where: { id: { in: fixedIds }, OR: [{ resolution: null }, { resolution: 'dismissed' }] },
       data: { resolution: 'fixed', resolvedAt: now, resolvedSha: input.headSha ?? null },
+    }),
+    // A resolved thread whose code was then fixed was a fix, not a dismissal: drop its suggestion.
+    prisma.repoRule.deleteMany({
+      where: {
+        repoId: input.repoId,
+        sourceFindingId: { in: fixedIds },
+        source: 'github_resolved',
+        enabled: false,
+        editedAt: null,
+      },
     }),
     prisma.feedback.createMany({
       data: fixedIds.map((findingId) => ({
@@ -325,8 +372,12 @@ export async function saveDone(
     prisma.finding.createMany({
       data: [
         ...outcome.findings.map((f) => findingRow(input.reviewId, f, true, input.posted)),
-        ...outcome.rejected.map((f) => findingRow(input.reviewId, f, false, input.posted)),
+        ...rejected.map((f) => findingRow(input.reviewId, f, false, input.posted)),
       ],
+    }),
+    prisma.repoRule.updateMany({
+      where: { id: { in: ruleIds }, repoId: input.repoId },
+      data: { appliedCount: { increment: 1 } },
     }),
     prisma.review.update({
       where: { id: input.reviewId },

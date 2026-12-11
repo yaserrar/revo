@@ -68,6 +68,8 @@ export type SummaryInput = {
   maxFindings: number;
   /** Possible problems that were dismissed: counted here, listed only in the dashboard (spec 3.2). */
   rejectedCount: number;
+  /** How many of those a rule learned from this repo's feedback hid. */
+  rejectedByRules?: number;
   /** Categories this repo checks. */
   categories: Category[];
   /** Paths of the files that were reviewed. */
@@ -491,9 +493,11 @@ function body(input: SummaryInput, detail: Detail): string[] {
     out.push('', `No problems found in the ${plural(input.reviewedFiles.length, 'reviewed file')}.`, '');
   }
   if (input.rejectedCount > 0) {
+    const byRules = input.rejectedByRules ?? 0;
     out.push(
       `_${plural(input.rejectedCount, 'other possible problem')} ${input.rejectedCount === 1 ? 'was' : 'were'} dismissed ` +
-        '(disproved by the second pass, outside this change, or in a category this repo does not check). ' +
+        '(disproved by the second pass, outside this change, or in a category this repo does not check)' +
+        `${byRules > 0 ? `, ${byRules} by rules learned from this repo` : ''}. ` +
         'They are not posted; the dashboard lists each one with the reason._',
       '',
     );
