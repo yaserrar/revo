@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startHeartbeat } from '../src/heartbeat';
+import { startHeartbeat, workersHealthy } from '../src/heartbeat';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,5 +33,26 @@ describe('startHeartbeat', () => {
     await wait(50);
     stop();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('workersHealthy', () => {
+  it('needs every worker running and the database answering', async () => {
+    const reviews = { running: true, isRunning: () => reviews.running };
+    const insights = { running: true, isRunning: () => insights.running };
+    let pings = 0;
+    const healthy = workersHealthy([reviews, insights], async () => {
+      pings += 1;
+    });
+    expect(await healthy()).toBe(true);
+    expect(pings).toBe(1);
+
+    insights.running = false;
+    expect(await healthy()).toBe(false);
+    expect(pings).toBe(1);
+
+    insights.running = true;
+    const down = workersHealthy([reviews, insights], () => Promise.reject(new Error('db down')));
+    await expect(down()).rejects.toThrow('db down');
   });
 });
