@@ -3,6 +3,7 @@ import type {
   FeedbackOutcome,
   FindingDto,
   RepoRuleDto,
+  ReviewCheckResultDto,
   ReviewDto,
   ScoreBreakdownRow,
 } from '@revo/shared';
@@ -20,6 +21,8 @@ export type ReviewDetailDto = {
   rejected: FindingDto[];
   /** Problems of the previous review that this review's commit fixed. */
   fixed: FixedFindingDto[];
+  /** Custom checks evaluated by this review, in the repo's check order (empty: none ran). */
+  checks: ReviewCheckResultDto[];
   /** Rejected findings a learned rule hid, per rule (rules deleted since are not named). */
   hiddenByRules: HiddenByRulesDto;
 };

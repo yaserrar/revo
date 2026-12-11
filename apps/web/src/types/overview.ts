@@ -22,6 +22,8 @@ export type ReviewFeedItemDto = {
   score: number | null;
   label: ScoreLabel | null;
   passed: boolean | null;
+  /** The Revo check on GitHub: `passed` and no error-mode custom check failed (null when not done). */
+  checkPassed: boolean | null;
   costUsd: number;
   createdAt: string;
 };

@@ -80,6 +80,7 @@ export function PrHeader({
           key={review?.id ?? 'none'}
           score={done ? review.score : null}
           passed={done ? review.passed : undefined}
+          checkPassed={done ? review.checkPassed : undefined}
           blockers={done ? pr.blockersByReview[review.id] : undefined}
           threshold={done ? thresholdOf(review, pr) : undefined}
           label={dialLabel(review)}
@@ -93,7 +94,7 @@ export function PrHeader({
             <span className="text-xs text-ink-soft">Now:</span>
             <PrStateChip state={pr.state} draft={pr.draft} />
             {latest?.status === 'done' ? (
-              <CheckChip passed={latest.passed} />
+              <CheckChip passed={latest.checkPassed} />
             ) : latest ? (
               <ReviewStatusChip
                 status={latest.status}

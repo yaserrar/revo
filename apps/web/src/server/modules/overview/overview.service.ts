@@ -6,6 +6,7 @@ import { bucketKeys } from '~/lib/time-buckets';
 import type { OverviewDto } from '~/types/overview';
 import { prisma } from '../../config/prisma';
 import { presentBudget } from '../../presenters/repo.presenter';
+import { reviewCheckPassed } from '../../presenters/review.presenter';
 import { budgetLimit, monthlySpend } from '../repos/budget';
 import {
   shapeCostPerPr,
@@ -171,6 +172,7 @@ export const overviewService = {
         score: r.score,
         label: r.label,
         passed: r.passed,
+        checkPassed: reviewCheckPassed(r),
         costUsd: decimalToNumber(r.costUsd),
         createdAt: r.createdAt.toISOString(),
       })),

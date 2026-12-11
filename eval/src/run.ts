@@ -4,7 +4,9 @@
  *
  * Runs @revo/review on every case (pull requests against eval/demo-repo)
  * without GitHub and prints recall, precision, false alarms on clean PRs, and
- * average cost and time per PR, per model. Saves JSON and markdown in
+ * average cost and time per PR, per model. The cases in eval/cases-rules run
+ * with their repo's learned rules and custom checks and are reported apart
+ * (what the rules hid, each check's result); they do not count in the targets. Saves JSON and markdown in
  * eval/results/, and logs real spend in eval/results/spend.jsonl.
  */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -23,7 +25,14 @@ import {
 } from '@revo/review';
 import { DEFAULT_REPO_SETTINGS, ModelIdSchema, type ModelId } from '@revo/shared';
 import { loadCases, type EvalCase } from './cases';
-import { caseVerdict, summarize, type CaseResult, type ResultFinding } from './metrics';
+import {
+  caseVerdict,
+  rulesVerdict,
+  summarize,
+  type CaseResult,
+  type ResultFinding,
+  type SuppressedFinding,
+} from './metrics';
 import { renderMarkdown, summaryLines, type EvalRun, type ModelRun } from './report';
 
 const EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -64,10 +73,12 @@ const maxSpend = Number(values['max-spend']);
 if (!Number.isFinite(maxSpend) || maxSpend < 0) fail('--max-spend must be a dollar amount.');
 
 const root = join(import.meta.dirname, '..');
-const cases = loadCases(join(root, 'cases'), join(root, 'demo-repo')).filter(
-  (c) => !values.only || values.only.split(',').some((prefix) => c.id.startsWith(prefix)),
-);
-if (cases.length === 0) fail('No case matches --only.');
+const selected = (c: EvalCase) =>
+  !values.only || values.only.split(',').some((prefix) => c.id.startsWith(prefix));
+const cases = loadCases(join(root, 'cases'), join(root, 'demo-repo')).filter(selected);
+const rulesCases = loadCases(join(root, 'cases-rules'), join(root, 'demo-repo')).filter(selected);
+const allCases = [...cases, ...rulesCases];
+if (allCases.length === 0) fail('No case matches --only.');
 
 const SYSTEM_TOKENS = estimateTokens(SYSTEM_PROMPT);
 let spent = 0;
@@ -107,6 +118,10 @@ async function runCase(c: EvalCase, model: ModelId): Promise<CaseResult> {
     verify: (ctx, findings) => inner.verify(ctx, findings),
   };
   const started = Date.now();
+  const expectations = {
+    ...(c.expectedChecks ? { expectedChecks: c.expectedChecks } : {}),
+    ...(c.expectedSuppressed ? { expectedSuppressed: c.expectedSuppressed } : {}),
+  };
   try {
     const outcome = await reviewChanges({
       pr: { title: c.title, body: c.body },
@@ -115,13 +130,30 @@ async function runCase(c: EvalCase, model: ModelId): Promise<CaseResult> {
       settings: { ...DEFAULT_REPO_SETTINGS, model },
       engine,
       readFile: c.readFile,
+      ...(c.rules ? { rules: c.rules } : {}),
+      ...(c.checks ? { checks: c.checks } : {}),
     });
     const done = outcome.status === 'done' ? outcome : null;
+    const suppressed: SuppressedFinding[] = (done?.rejected ?? []).flatMap((f) =>
+      f.suppressedByRuleId ? [{ ...toResult(f), rule: f.suppressedByRuleId }] : [],
+    );
     return {
       id: c.id,
       expected: c.expected,
+      ...expectations,
       findings: done ? done.findings.map(toResult) : [],
       rejected: done ? done.rejected.map(toResult) : [],
+      ...(c.rules || c.checks
+        ? {
+            suppressed,
+            checks: (done?.checks ?? []).map(({ checkId, status, file, line }) => ({
+              checkId,
+              status,
+              file,
+              line,
+            })),
+          }
+        : {}),
       costUsd: done ? done.usage.costUsd : 0,
       durationMs: outcome.durationMs,
       ...(estimatedTokens !== undefined ? { estimatedTokens } : {}),
@@ -132,6 +164,7 @@ async function runCase(c: EvalCase, model: ModelId): Promise<CaseResult> {
     return {
       id: c.id,
       expected: c.expected,
+      ...expectations,
       findings: [],
       costUsd: err.usage?.costUsd ?? 0,
       durationMs: Date.now() - started,
@@ -141,32 +174,34 @@ async function runCase(c: EvalCase, model: ModelId): Promise<CaseResult> {
 }
 
 async function runModel(model: ModelId): Promise<ModelRun> {
-  const results: CaseResult[] = new Array(cases.length);
+  const results: CaseResult[] = new Array(allCases.length);
   let next = 0;
   let stopped = false;
   async function worker() {
-    while (next < cases.length) {
+    while (next < allCases.length) {
       if (engineKind === 'claude' && spent >= maxSpend) {
         stopped = true;
         return;
       }
       const index = next++;
-      const c = cases[index]!;
+      const c = allCases[index]!;
       const result = await runCase(c, model);
       spent += result.costUsd;
       results[index] = result;
       const titles = result.findings.map((f) => `${f.severity}: ${f.title}`).join(' | ');
+      const verdict = index < cases.length ? caseVerdict(result) : rulesVerdict(result);
       console.log(
-        `${c.id.padEnd(28)} ${caseVerdict(result).padEnd(11)} $${result.costUsd.toFixed(4)}  ` +
+        `${c.id.padEnd(28)} ${verdict.padEnd(15)} $${result.costUsd.toFixed(4)}  ` +
           `${(result.durationMs / 1000).toFixed(1).padStart(5)} s  ${result.error ?? titles}`,
       );
     }
   }
-  console.log(`\n── ${model} · ${engineKind} engine · effort ${effort} · ${cases.length} cases`);
-  await Promise.all(Array.from({ length: Math.min(concurrency, cases.length) }, worker));
+  console.log(`\n── ${model} · ${engineKind} engine · effort ${effort} · ${allCases.length} cases`);
+  await Promise.all(Array.from({ length: Math.min(concurrency, allCases.length) }, worker));
   if (stopped) console.warn(`Stopped early: spend reached the --max-spend limit of $${maxSpend}.`);
-  const done = results.filter((r): r is CaseResult => r !== undefined);
-  return { model, summary: summarize(done), results: done };
+  const done = results.slice(0, cases.length).filter((r): r is CaseResult => r !== undefined);
+  const rules = results.slice(cases.length).filter((r): r is CaseResult => r !== undefined);
+  return { model, summary: summarize(done), results: done, rules };
 }
 
 const run: EvalRun = {
@@ -179,7 +214,8 @@ const run: EvalRun = {
 for (const model of models) run.runs.push(await runModel(model));
 
 console.log('');
-for (const { model, summary } of run.runs) for (const line of summaryLines(model, summary)) console.log(line);
+for (const { model, summary, rules } of run.runs)
+  for (const line of summaryLines(model, summary, rules)) console.log(line);
 
 const resultsDir = join(root, 'results');
 mkdirSync(resultsDir, { recursive: true });
@@ -193,7 +229,7 @@ if (engineKind === 'claude') {
     label: values.label,
     models,
     effort,
-    cases: cases.length,
+    cases: allCases.length,
     costUsd: spent,
   };
   appendFileSync(join(resultsDir, 'spend.jsonl'), JSON.stringify(entry) + '\n');

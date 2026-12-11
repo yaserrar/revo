@@ -25,6 +25,7 @@ import {
 import {
   reconcileWithPrior,
   reviewChanges,
+  type CustomCheck,
   type ReviewEngine,
   type ReviewSettingsInput,
 } from '@revo/review';
@@ -46,6 +47,7 @@ import { codeSearcher, fetchChangedFiles, headFileReader } from './fetch';
 import { postInlineComments, renderResult, summaryInput } from './publish';
 import { syncPullRequestReviews } from './reviewers';
 import {
+  checkCounts,
   ensureReview,
   lastReviewedSha,
   loadRepo,
@@ -132,6 +134,11 @@ export function learnedRules(repo: Pick<LoadedRepo, 'rules'>): LearnedRule[] {
   });
 }
 
+/** The repo's custom checks in error or warning mode, in their order (spec 4.7). */
+export function customChecks(repo: Pick<LoadedRepo, 'checks'>): CustomCheck[] {
+  return repo.checks.flatMap(({ mode, ...c }) => (mode === 'off' ? [] : [{ ...c, mode }]));
+}
+
 /**
  * Runs one review job (spec 7): sync the PR from GitHub, review its current
  * head (older queued commits are superseded), apply the skip rules, run the
@@ -156,6 +163,7 @@ export async function runReviewJob(
   const ref = repoRef(repo.fullName);
   const settings = engineSettings(repo);
   const rules = learnedRules(repo);
+  const checks = customChecks(repo);
   const invalidGlobs = settings.ignoreGlobs.filter((g) => globError(g) !== null);
   if (invalidGlobs.length > 0)
     log.warn({ repo: repo.fullName, count: invalidGlobs.length }, 'invalid ignore patterns left out');
@@ -322,6 +330,7 @@ export async function runReviewJob(
       readFile,
       searchUsages: codeSearcher(octokit, ref),
       rules,
+      checks,
     });
     if (outcome.status === 'done') spent = spentFrom(outcome.usage);
     // Why the model differs from the repo's choice comes first in the notes.
@@ -354,6 +363,7 @@ export async function runReviewJob(
           }))
         : { tracked: { outcome, fixed: [], commentIds: new Map<number, number>() }, resolvedFixed: [] };
     const done = tracked.outcome;
+    const failedChecks = checkCounts(done.checks);
     const resolvedThreads = sync ? await resolveFixedThreads(octokit, tracked.fixed, sync.threads, log) : 0;
 
     // Inline comments first, so the summary can link each finding to its thread.
@@ -402,6 +412,7 @@ export async function runReviewJob(
         passed: done.passed,
         summary: rendered.checkSummary,
         partialCoverage: rendered.partialCoverage,
+        checks: failedChecks,
       }),
     );
     await saveDone(prisma, {
@@ -427,6 +438,8 @@ export async function runReviewJob(
         findings: done.findings.length,
         rejected: done.rejected.length,
         hiddenByRules: done.rejected.filter((f) => f.suppressedByRuleId !== undefined).length,
+        checksFailed: failedChecks.failed,
+        checksWarned: failedChecks.warned,
         fixed: tracked.fixed.length + resolvedFixed.length,
         resolvedThreads,
         inline: posted.size,

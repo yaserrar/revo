@@ -1,5 +1,5 @@
-import type { Category, Finding } from '@revo/shared';
-import type { Expected } from './cases';
+import type { Category, CheckStatus, Finding } from '@revo/shared';
+import type { Expected, ExpectedCheck, ExpectedSuppressed } from './cases';
 
 /** Lines of tolerance when matching a finding to an expected bug. */
 export const LINE_TOLERANCE = 3;
@@ -23,9 +23,21 @@ export type ResultFinding = Pick<
   'file' | 'lineStart' | 'lineEnd' | 'category' | 'severity' | 'title' | 'confidence'
 > & { reason?: string };
 
+/** One custom check's result in a case. */
+export type ResultCheck = { checkId: string; status: CheckStatus; file: string | null; line: number | null };
+
+/** A finding a learned rule hid (rejected with the rule's id). */
+export type SuppressedFinding = ResultFinding & { rule: string };
+
 export type CaseResult = {
   id: string;
   expected: Expected[];
+  /** Rules and checks cases (eval/cases-rules): what they must show. */
+  expectedChecks?: ExpectedCheck[];
+  expectedSuppressed?: ExpectedSuppressed[];
+  /** The review's custom check results, and the findings rules hid. */
+  checks?: ResultCheck[];
+  suppressed?: SuppressedFinding[];
   /** Confirmed findings (what Revo would post). */
   findings: ResultFinding[];
   /** Rejected by pass 2, for analysis. */
@@ -145,4 +157,45 @@ export function summarize(results: readonly CaseResult[]): EvalSummary {
 function sameCategory(a: Category, b: Category): boolean {
   const group = (c: Category) => (c === 'data' ? 'bug' : c);
   return group(a) === group(b);
+}
+
+/**
+ * Why a rules and checks case (eval/cases-rules) did not go as expected: a
+ * posted finding or a missed bug, a finding the rule should have hidden, a
+ * check with the wrong status or place. Empty = as expected.
+ */
+export function rulesProblems(r: CaseResult): string[] {
+  if (r.error) return [`failed: ${r.error}`];
+  const problems: string[] = [];
+  const verdict = caseVerdict(r);
+  if (verdict === 'false-alarm') problems.push(`${r.findings.length} finding(s) posted`);
+  if (verdict === 'missed') problems.push('the expected bug was not posted');
+  for (const e of r.expectedSuppressed ?? []) {
+    const hidden = (r.suppressed ?? []).some(
+      (f) => f.rule === e.rule && matches(f, { ...e, category: f.category }),
+    );
+    if (!hidden) problems.push(`rule ${e.rule} did not hide the finding at ${e.file}:${e.lineStart}`);
+  }
+  for (const e of r.expectedChecks ?? []) {
+    const got = (r.checks ?? []).find((c) => c.checkId === e.checkId);
+    const statuses = Array.isArray(e.status) ? e.status : [e.status];
+    if (!got) {
+      problems.push(`check ${e.checkId} has no result`);
+      continue;
+    }
+    if (!statuses.includes(got.status))
+      problems.push(`check ${e.checkId} is ${got.status}, expected ${statuses.join(' or ')}`);
+    if (e.file !== undefined && got.file !== e.file)
+      problems.push(`check ${e.checkId} points at ${got.file ?? 'no file'}, expected ${e.file}`);
+    if (e.line !== undefined && (got.line === null || Math.abs(got.line - e.line) > LINE_TOLERANCE))
+      problems.push(`check ${e.checkId} points at line ${got.line ?? 'none'}, expected ${e.line}`);
+  }
+  return problems;
+}
+
+export type RulesVerdict = 'as expected' | 'not as expected' | 'failed';
+
+export function rulesVerdict(r: CaseResult): RulesVerdict {
+  if (r.error) return 'failed';
+  return rulesProblems(r).length === 0 ? 'as expected' : 'not as expected';
 }

@@ -54,6 +54,7 @@ export function CommandSearch() {
                 <ScoreBadge
                   score={done ? p.latestReview!.score : null}
                   passed={done ? p.latestReview!.passed : undefined}
+                  checkPassed={done ? p.latestReview!.checkPassed : undefined}
                   blockers={p.severityCounts.blocker}
                   className="shrink-0 scale-75"
                 />

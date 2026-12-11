@@ -67,6 +67,7 @@ export {
   type InlineTarget,
 } from './inline';
 export {
+  failedErrorChecks,
   formatCost,
   formatDuration,
   formatLines,
@@ -76,6 +77,7 @@ export {
   renderCheckSummary,
   renderSummaryComment,
   type NotReviewedReason,
+  type SummaryCheck,
   type SummaryFinding,
   type SummaryFixed,
   type SummaryInput,

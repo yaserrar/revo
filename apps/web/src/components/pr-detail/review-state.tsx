@@ -103,7 +103,10 @@ export function ReviewState({ review, again }: { review: ReviewDto; again: Revie
       <h2 className="display text-3xl">No problems found</h2>
       <p className="mt-2 max-w-md text-sm text-ink-soft">
         Revo read {review.filesReviewed} {review.filesReviewed === 1 ? 'file' : 'files'} and found nothing it
-        could prove. Good to merge.
+        could prove.{' '}
+        {review.checkPassed === false
+          ? 'A custom check in error mode failed, so the Revo check on GitHub failed: see Custom checks above.'
+          : 'Good to merge.'}
       </p>
     </Shell>
   );

@@ -58,9 +58,10 @@ function ScoreCell({ row }: { row: PullRequestSummaryDto }) {
       <ScoreBadge
         score={done ? r.score : null}
         passed={done ? r.passed : undefined}
+        checkPassed={done ? r.checkPassed : undefined}
         blockers={done ? row.severityCounts.blocker : undefined}
       />
-      {done ? <CheckMark passed={r.passed} /> : null}
+      {done ? <CheckMark passed={r.checkPassed} /> : null}
     </span>
   );
 }

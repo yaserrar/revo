@@ -1,3 +1,4 @@
+import { CloseCircle } from 'iconsax-react';
 import Link from 'next/link';
 import { splitFullName, type InsightRange } from '@revo/shared';
 import { repoPageHref } from '~/components/repo-page/repo-href';
@@ -6,6 +7,16 @@ import { ScoreBadge, ScoreDelta } from '~/components/revo/score-badge';
 import { UserAvatar } from '~/components/shared/user-avatar';
 import { formatMoney, formatRelative } from '~/lib/format';
 import type { ReviewFeedItemDto } from '~/types/overview';
+
+/** The score passed but an error-mode custom check failed the GitHub check (spec D3): red text, not a red ring. */
+function CustomCheckFailed() {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-bad-ink">
+      <CloseCircle className="size-4" aria-hidden="true" />
+      Check failed · custom check
+    </span>
+  );
+}
 
 /**
  * The most recently reviewed PRs, one row per PR: its latest score (red when
@@ -34,7 +45,11 @@ export function LatestReviews({
             key={r.id}
             className="relative grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-5 py-3.5 transition-colors hover:bg-paper-sunken has-[[data-row-link]:focus-visible]:bg-paper-sunken sm:grid-cols-[4.25rem_minmax(0,1fr)_auto_auto] sm:gap-x-5 sm:px-6"
           >
-            <ScoreBadge score={done ? r.score : null} passed={done ? r.passed : null} />
+            <ScoreBadge
+              score={done ? r.score : null}
+              passed={done ? r.passed : null}
+              checkPassed={done ? r.checkPassed : null}
+            />
             <div className="min-w-0">
               <Link
                 href={`/prs/${r.pullRequestId}`}
@@ -64,6 +79,7 @@ export function LatestReviews({
               {!done ? (
                 <ReviewStatusChip status={r.status} skipReason={r.skipReason} stale={r.stale} />
               ) : null}
+              {done && r.passed === true && r.checkPassed === false ? <CustomCheckFailed /> : null}
               {done && r.score !== null && r.previousScore !== null ? (
                 <ScoreDelta from={r.previousScore} to={r.score} className="sm:w-24 sm:justify-end" />
               ) : null}

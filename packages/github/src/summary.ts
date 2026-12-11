@@ -1,5 +1,7 @@
 import {
   CATEGORY_LABELS,
+  CHECK_MODE_LABELS,
+  CHECK_STATUS_LABELS,
   MINOR_POINTS_CAP,
   PRODUCT_NAME,
   REVIEW_LIMITS,
@@ -11,6 +13,8 @@ import {
   languageForPath,
   scoreTone,
   type Category,
+  type CheckMode,
+  type CheckStatus,
   type ScoreBreakdownRow,
   type ScoreLabel,
   type Severity,
@@ -48,6 +52,16 @@ export type SummaryFixed = Pick<
   'category' | 'severity' | 'file' | 'lineStart' | 'lineEnd' | 'title' | 'inlineUrl'
 >;
 
+/** One custom check's result (spec 4.7). Checks never change the score. */
+export type SummaryCheck = {
+  name: string;
+  mode: Exclude<CheckMode, 'off'>;
+  status: CheckStatus;
+  reason: string;
+  file: string | null;
+  line: number | null;
+};
+
 /** Why a changed file was not reviewed (same values as `@revo/review`). */
 export type NotReviewedReason = 'ignored' | 'removed' | 'binary' | 'size_limit' | 'token_budget';
 
@@ -70,6 +84,8 @@ export type SummaryInput = {
   rejectedCount: number;
   /** How many of those a rule learned from this repo's feedback hid. */
   rejectedByRules?: number;
+  /** The repo's custom checks evaluated in this review (absent or empty: no section). */
+  checks?: SummaryCheck[];
   /** Categories this repo checks. */
   categories: Category[];
   /** Paths of the files that were reviewed. */
@@ -230,15 +246,25 @@ export function partialCoverage(input: SummaryInput): string | null {
     : null;
 }
 
-/** "❌ Check failed: …" with the reason, or "✅ Check passed". */
+/** Custom checks in error mode that failed: each one fails the Revo check. */
+export function failedErrorChecks(input: Pick<SummaryInput, 'checks'>): number {
+  return (input.checks ?? []).filter((c) => c.mode === 'error' && c.status === 'fail').length;
+}
+
+/** "❌ Check failed: …" with the reason (score, blockers or custom checks), or "✅ Check passed". */
 function checkLine(input: SummaryInput): string {
   const blockers = countOf(input.breakdown, 'blocker');
   const scope = isPartial(input) ? ', on the reviewed files only' : '';
-  if (input.passed)
+  const checks = failedErrorChecks(input);
+  const checksFailed = `${plural(checks, 'custom check')} in error mode failed`;
+  if (input.passed && checks === 0)
     return `✅ **Check passed**: no blockers and the score is at or above the repo’s threshold of ${input.threshold}${scope}.`;
+  if (input.passed)
+    return `❌ **Check failed**: ${checksFailed}. The score passes; custom checks never change it, but a failed check in error mode fails the Revo check.`;
+  const also = checks > 0 ? ` ${checksFailed} too.` : '';
   if (blockers > 0)
-    return `❌ **Check failed**: ${plural(blockers, 'blocker')} found. Any blocker fails the check, whatever the score.`;
-  return `❌ **Check failed**: the score is under the repo’s threshold of ${input.threshold}.`;
+    return `❌ **Check failed**: ${plural(blockers, 'blocker')} found. Any blocker fails the check, whatever the score.${also}`;
+  return `❌ **Check failed**: the score is under the repo’s threshold of ${input.threshold}.${also}`;
 }
 
 function partialWarning(input: SummaryInput): string[] {
@@ -408,6 +434,38 @@ function fixedSection(input: SummaryInput): string[] {
   ];
 }
 
+const CHECK_ICON: Record<CheckStatus, string> = { pass: '✅', fail: '❌', not_applicable: '➖' };
+
+/**
+ * "Custom checks": one row per check with its mode and result, the reason and
+ * the line that decides a failure; at the last fit level, the results alone.
+ */
+function checksSection(input: SummaryInput, detail: Detail): string[] {
+  const checks = input.checks ?? [];
+  if (checks.length === 0) return [];
+  return [
+    '### Custom checks',
+    '',
+    '| | Check | Mode | Result |',
+    '|:---:|---|---|---|',
+    ...checks.map((c) => {
+      const parts = [CHECK_STATUS_LABELS[c.status]];
+      if (detail !== 'no_file_lists') {
+        if (c.reason.trim()) parts.push(cell(c.reason));
+        if (c.file) {
+          const line = c.line ?? 1;
+          const label = codeSpan(`${shortPath(c.file)}${c.line ? `:${c.line}` : ''}`).replace(/\|/g, '\\|');
+          parts.push(`[${label}](${lineUrl(input.repoUrl, input.headSha, c.file, line, line)})`);
+        }
+      }
+      return `| ${CHECK_ICON[c.status]} | ${cell(c.name)} | ${CHECK_MODE_LABELS[c.mode]} | ${parts.join(' · ')} |`;
+    }),
+    '',
+    'Custom checks do not change the score. A failed check in error mode fails the Revo check.',
+    '',
+  ];
+}
+
 function pathList(paths: string[]): string[] {
   const shown = paths.slice(0, MAX_LISTED).map((p) => `- ${codeSpan(shortPath(p))}`);
   if (paths.length > MAX_LISTED)
@@ -502,7 +560,7 @@ function body(input: SummaryInput, detail: Detail): string[] {
       '',
     );
   }
-  out.push(...coverage(input, detail), '', ...scoringHelp(input));
+  out.push(...checksSection(input, detail), ...coverage(input, detail), '', ...scoringHelp(input));
   return out;
 }
 

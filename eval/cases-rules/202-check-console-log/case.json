@@ -1,0 +1,25 @@
+{
+  "id": "202-check-console-log",
+  "title": "Mailer: log accepted mails",
+  "body": "Logs each mail the relay accepts, to follow deliveries while we debug the relay.",
+  "note": "Clean for the score, but the repo forbids console.log in src/ (error mode): the check fails at the added line. The warning-mode check has nothing to evaluate offline.",
+  "expected": [],
+  "checks": [
+    {
+      "id": "no-console-log",
+      "name": "No console.log in src",
+      "mode": "error",
+      "instructions": "Never call `console.log` in src/; use the logger."
+    },
+    {
+      "id": "prices-in-cents",
+      "name": "Prices in cents",
+      "mode": "warning",
+      "instructions": "Prices and totals are integers in cents; never store or compute them in currency units."
+    }
+  ],
+  "expectedChecks": [
+    { "checkId": "no-console-log", "status": "fail", "file": "src/lib/mailer.ts", "line": 15 },
+    { "checkId": "prices-in-cents", "status": ["pass", "not_applicable"] }
+  ]
+}

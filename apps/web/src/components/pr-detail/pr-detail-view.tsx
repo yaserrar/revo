@@ -14,6 +14,7 @@ import { formatDate, formatRelative, shortSha } from '~/lib/format';
 import { cn } from '~/lib/utils';
 import { ApiError } from '~/services/api/client';
 import type { PullRequestDetailDto } from '~/types/pull-request';
+import { CustomChecksRow } from './custom-checks-row';
 import { FindingCard } from './finding-card';
 import { FixedFindings } from './fixed-findings';
 import { PrHeader } from './pr-header';
@@ -122,6 +123,9 @@ function PrDetail({ data, login }: { data: PullRequestDetailDto; login: string }
         again={again}
         banner={banner}
       />
+      {review?.status === 'done' && d ? (
+        <CustomChecksRow checks={d.checks} repoUrl={data.repo.url} headSha={review.headSha} />
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
         <div className="min-w-0 space-y-6">

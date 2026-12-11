@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReviewDto } from '@revo/shared';
-import { ReviewStatusChip } from '~/components/revo/chips';
+import { CheckMark, ReviewStatusChip } from '~/components/revo/chips';
 import { ScoreBadge, ScoreDelta } from '~/components/revo/score-badge';
 import { formatRelative, shortSha } from '~/lib/format';
 import { cn } from '~/lib/utils';
@@ -87,12 +87,20 @@ export function ReviewHistory({
                 </span>
               </span>
               {r.status === 'done' ? (
-                <ScoreBadge
-                  score={r.score}
-                  passed={r.passed}
-                  blockers={blockersByReview[r.id]}
-                  className="ml-auto shrink-0"
-                />
+                <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+                  {/* A failed custom check keeps the score's ring colour; this mark shows the fail (D3). */}
+                  {r.passed && r.checkPassed === false ? (
+                    <span aria-hidden="true" className="inline-flex">
+                      <CheckMark passed={false} className={cn(selected && 'text-bad dark:text-bad-ink')} />
+                    </span>
+                  ) : null}
+                  <ScoreBadge
+                    score={r.score}
+                    passed={r.passed}
+                    checkPassed={r.checkPassed}
+                    blockers={blockersByReview[r.id]}
+                  />
+                </span>
               ) : (
                 <ReviewStatusChip
                   status={r.status}

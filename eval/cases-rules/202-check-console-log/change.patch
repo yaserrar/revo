@@ -1,0 +1,12 @@
+diff --git a/src/lib/mailer.ts b/src/lib/mailer.ts
+index b1e12b4..72e921d 100644
+--- a/src/lib/mailer.ts
++++ b/src/lib/mailer.ts
+@@ -12,6 +12,7 @@ async function deliver(mail: Mail): Promise<void> {
+     body: JSON.stringify({ from: env.MAIL_FROM, ...mail }),
+   });
+   if (!res.ok) throw new Error(`Mail relay answered ${res.status}`);
++  console.log(`Mail relay accepted "${mail.subject}"`);
+ }
+ 
+ export async function sendOrderConfirmation(user: Pick<User, 'email' | 'name'>, order: Order) {

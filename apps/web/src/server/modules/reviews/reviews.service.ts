@@ -4,6 +4,7 @@ import { CategorySchema, DEFAULT_THRESHOLD } from '@revo/shared';
 import type { HiddenByRulesDto, ReviewDetailDto } from '~/types/review';
 import { prisma } from '../../config/prisma';
 import { notFound } from '../../http/errors';
+import { presentCheckResult } from '../../presenters/check.presenter';
 import { presentFinding } from '../../presenters/finding.presenter';
 import { presentReview } from '../../presenters/review.presenter';
 
@@ -23,6 +24,7 @@ export const reviewsService = {
             suppressedByRule: { select: { id: true, text: true } },
           },
         },
+        checkResults: { include: { check: { select: { position: true } } } },
       },
     });
     if (!review || !repoIds.includes(review.repoId)) throw notFound('Review');
@@ -67,10 +69,20 @@ export const reviewsService = {
       findings: findings.map((f) => presentFinding(f, userId)),
       rejected: rejected.map((f) => presentFinding(f, userId)),
       fixed: fixed.map((f) => ({ ...f, category: CategorySchema.catch('bug').parse(f.category) })),
+      checks: [...review.checkResults].sort(byCheckOrder).map(presentCheckResult),
       hiddenByRules: hiddenByRules(rejected),
     };
   },
 };
+
+type CheckResultRow = { name: string; check: { position: number } | null };
+
+/** The repo's check order; results of deleted checks last, by name. */
+function byCheckOrder(a: CheckResultRow, b: CheckResultRow): number {
+  const pa = a.check?.position ?? Number.MAX_SAFE_INTEGER;
+  const pb = b.check?.position ?? Number.MAX_SAFE_INTEGER;
+  return pa - pb || a.name.localeCompare(b.name);
+}
 
 /** Rejected findings per learned rule, most findings first. */
 function hiddenByRules(

@@ -420,3 +420,130 @@ describe('fixes and one-click changes in the summary', () => {
     expect(renderSummaryComment(base)).not.toContain('Fixed since the last review');
   });
 });
+
+describe('custom checks and learned rules (spec 4.6, 4.7)', () => {
+  const checks: SummaryInput['checks'] = [
+    {
+      name: 'No console.log in src',
+      mode: 'error',
+      status: 'fail',
+      reason: 'Line 4 calls `console.log` | debug.',
+      file: 'src/lib/report.ts',
+      line: 4,
+    },
+    {
+      name: 'Prices in cents',
+      mode: 'warning',
+      status: 'pass',
+      reason: 'Every price is in cents.',
+      file: null,
+      line: null,
+    },
+    {
+      name: 'No TODO comments',
+      mode: 'warning',
+      status: 'not_applicable',
+      reason: 'No comments added.',
+      file: null,
+      line: null,
+    },
+  ];
+  const withChecks: SummaryInput = { ...base, checks };
+
+  it('adds a custom checks table after the problems, with reasons and line links', () => {
+    const md = renderSummaryComment(withChecks);
+    expect(md).toContain('### Custom checks\n\n| | Check | Mode | Result |\n|:---:|---|---|---|');
+    expect(md).toContain(
+      `| ❌ | No console.log in src | Error | Failed · Line 4 calls \`console.log\` \\| debug. · [\`src/lib/report.ts:4\`](https://github.com/acme/shop/blob/${SHA}/src/lib/report.ts#L4) |`,
+    );
+    expect(md).toContain('| ✅ | Prices in cents | Warning | Passed · Every price is in cents. |');
+    expect(md).toContain('| ➖ | No TODO comments | Warning | Not applicable · No comments added. |');
+    expect(md).toContain(
+      'Custom checks do not change the score. A failed check in error mode fails the Revo check.',
+    );
+    expect(md.indexOf('### Custom checks')).toBeGreaterThan(md.indexOf('### Problems'));
+    expect(md.indexOf('### Custom checks')).toBeLessThan(md.indexOf('### Coverage'));
+    expect(renderSummaryComment(base)).not.toContain('### Custom checks');
+  });
+
+  it('says the check failed because of a custom check while the score passes', () => {
+    const lines = renderSummaryComment(withChecks).split('\n');
+    expect(lines[3]).toBe(
+      '❌ **Check failed**: 1 custom check in error mode failed. The score passes; custom checks never change it, but a failed check in error mode fails the Revo check.',
+    );
+    const warningOnly = renderSummaryComment({
+      ...base,
+      checks: [{ ...checks[0]!, mode: 'warning' }],
+    }).split('\n');
+    expect(warningOnly[3]).toContain('✅ **Check passed**');
+    const both = renderSummaryComment({ ...withChecks, passed: false }).split('\n');
+    expect(both[3]).toBe(
+      '❌ **Check failed**: the score is under the repo’s threshold of 70. 1 custom check in error mode failed too.',
+    );
+  });
+
+  it('keeps the checks table at the table-only level and drops reasons at the last level', () => {
+    const wordy: SummaryInput = {
+      ...withChecks,
+      maxFindings: 10,
+      findings: Array.from({ length: 10 }, () => ({ ...base.findings[0]!, explanation: 'x'.repeat(7_000) })),
+    };
+    const tableOnly = renderSummaryComment(wordy);
+    expect(tableOnly).toContain('_The details of each problem are in the [dashboard]');
+    expect(tableOnly).toContain('<details><summary>Reviewed files');
+    expect(tableOnly).toContain('| ❌ | No console.log in src | Error | Failed · Line 4 calls');
+
+    // Long titles fill the findings table; long file lists then only fit without them.
+    const path = (prefix: string, i: number) => `${prefix}/${'long-folder-name/'.repeat(7)}${i}.ts`;
+    const reasons = ['size_limit', 'token_budget', 'ignored', 'removed', 'binary'] as const;
+    const lastLevel = renderSummaryComment({
+      ...wordy,
+      findings: wordy.findings.map((f) => ({ ...f, title: 'T'.repeat(4_500) })),
+      reviewedFiles: Array.from({ length: 40 }, (_, i) => path('src', i)),
+      notReviewed: reasons.flatMap((reason) =>
+        Array.from({ length: 40 }, (_, i) => ({ path: path(reason, i), reason })),
+      ),
+    });
+    expect(lastLevel).not.toContain('<details><summary>Reviewed files');
+    expect(lastLevel).toContain('| ❌ | No console.log in src | Error | Failed |');
+    expect(lastLevel).toContain('| ✅ | Prices in cents | Warning | Passed |');
+  });
+
+  it('keeps the dismissed note’s wording and adds how many rules hid', () => {
+    const md = renderSummaryComment({ ...base, rejectedCount: 3, rejectedByRules: 2 });
+    expect(md).toContain(
+      '_3 other possible problems were dismissed (disproved by the second pass, outside this change, or in a category this repo does not check), 2 by rules learned from this repo. They are not posted;',
+    );
+    expect(renderSummaryComment(base)).not.toContain('by rules learned');
+  });
+
+  it('fails the GitHub check on an error-mode check and says so in the title; warnings never fail it', () => {
+    expect(
+      resultCheck({
+        score: 72,
+        label: 'needs_a_look',
+        passed: true,
+        summary: 's',
+        checks: { failed: 1, warned: 0 },
+      }),
+    ).toMatchObject({ conclusion: 'failure', title: 'Score 72/100, needs a look · 1 check failed' });
+    expect(
+      resultCheck({
+        score: 72,
+        label: 'needs_a_look',
+        passed: true,
+        summary: 's',
+        checks: { failed: 2, warned: 1 },
+      }).title,
+    ).toBe('Score 72/100, needs a look · 2 checks failed');
+    expect(
+      resultCheck({
+        score: 72,
+        label: 'needs_a_look',
+        passed: true,
+        summary: 's',
+        checks: { failed: 0, warned: 3 },
+      }),
+    ).toMatchObject({ conclusion: 'success', title: 'Score 72/100, needs a look' });
+  });
+});

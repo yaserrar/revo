@@ -28,6 +28,12 @@ const repoGithubId = installationId + 1;
 const owner = `e2e-${installationId}`;
 const fullName = `${owner}/checkout`;
 const PR_TITLE = `Promo codes at checkout ${installationId}`;
+/** An error-mode custom check the fake engine evaluates: the buggy total fails it, the fix passes. */
+const CHECK = {
+  name: 'Discount before tax',
+  instructions: 'Never compute `taxed - discount`: subtract the discount before tax.',
+  mode: 'error',
+} as const;
 const pr = mockPullRequest(fullName);
 
 let worker: RunningWorker;
@@ -72,6 +78,9 @@ test('installing the app lists the repo as waiting for its first PR', async ({ p
     items: { id: string; fullName: string }[];
   };
   repoId = repos.items.find((r) => r.fullName === fullName)!.id;
+
+  const check = await page.request.post(`/api/repos/${repoId}/checks`, { data: CHECK });
+  expect(check.status()).toBe(201);
 });
 
 test('a buggy PR gets a red check, one summary comment and inline comments', async ({ page }) => {
@@ -90,10 +99,15 @@ test('a buggy PR gets a red check, one summary comment and inline comments', asy
 
   const done = await completedHeadCheck();
   expect(headCheck(done)).toMatchObject({ conclusion: 'failure' });
-  expect(headCheck(done)?.title).toMatch(/^Score \d+\/100, changes needed$/);
+  expect(headCheck(done)?.title).toMatch(/^Score \d+\/100, changes needed · 1 check failed$/);
   expect(done.comments).toHaveLength(1);
   expect(done.comments[0]!.body).toContain('<!-- revo:summary -->');
   expect(done.comments[0]!.body).toContain('Discount applied after tax');
+  // The custom check has its own section in the summary comment, failed at the line it names.
+  const summary = done.comments[0]!.body;
+  expect(summary).toContain('### Custom checks');
+  expect(summary).toMatch(/\|\s*❌\s*\|\s*Discount before tax\s*\|/);
+  expect(summary).toContain('A failed check in error mode fails the Revo check.');
   expect(done.reviewComments.map((c) => c.path).sort()).toEqual([
     'src/checkout/total.ts',
     'src/legacy/report.ts',
@@ -111,6 +125,7 @@ test('a buggy PR gets a red check, one summary comment and inline comments', asy
   await expect(page.getByRole('heading', { name: '2 findings' })).toBeVisible();
   await expect(page.getByText('SQL built from request input')).toBeVisible();
   await expect(page.getByText('Discount applied after tax')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Custom checks/ })).toBeVisible();
 });
 
 test('marking a finding useful updates the precision rate', async ({ page }) => {
