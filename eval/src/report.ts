@@ -2,13 +2,16 @@ import {
   caseVerdict,
   hits,
   matches,
+  rulesProblems,
+  rulesVerdict,
   TARGETS,
   type CaseResult,
   type EvalSummary,
   type ResultFinding,
 } from './metrics';
 
-export type ModelRun = { model: string; summary: EvalSummary; results: CaseResult[] };
+/** `rules`: the rules and custom checks cases (eval/cases-rules), outside the summary's targets. */
+export type ModelRun = { model: string; summary: EvalSummary; results: CaseResult[]; rules?: CaseResult[] };
 export type EvalRun = {
   startedAt: string;
   engine: string;
@@ -25,8 +28,16 @@ const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const where = (f: Pick<ResultFinding, 'file' | 'lineStart' | 'lineEnd'>) =>
   `${f.file}:${f.lineStart}${f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}`;
 
+/** "rules/checks 2/2 cases as expected", or null when no such case ran. */
+export function rulesLine(rules: readonly CaseResult[] | undefined): string | null {
+  if (!rules || rules.length === 0) return null;
+  const ok = rules.filter((r) => rulesVerdict(r) === 'as expected').length;
+  return `  rules/checks ${ok}/${rules.length} cases as expected`;
+}
+
 /** Lines for the console: one summary block per model. */
-export function summaryLines(model: string, s: EvalSummary): string[] {
+export function summaryLines(model: string, s: EvalSummary, rules?: readonly CaseResult[]): string[] {
+  const rulesSummary = rulesLine(rules);
   return [
     `model ${model} · ${s.cases} cases${s.failed ? ` · ${s.failed} failed (targets not met: incomplete run)` : ''}`,
     `  recall       ${s.bugsFound}/${s.bugCases} bugs found (${pct(s.recall)}) · target ≥ ${TARGETS.bugsFound}/10: ${mark(s.meetsTargets.recall)}`,
@@ -34,6 +45,7 @@ export function summaryLines(model: string, s: EvalSummary): string[] {
     `  false alarms ${s.falseAlarms} on ${s.cleanCases} clean PRs · target ≤ ${TARGETS.maxFalseAlarms}: ${mark(s.meetsTargets.falseAlarms)}`,
     `  cost         ${usd(s.avgCostUsd)} per PR (total ${usd(s.totalCostUsd)}) · target < $${TARGETS.maxAvgCostUsd.toFixed(2)}: ${mark(s.meetsTargets.cost)}`,
     `  time         ${secs(s.avgDurationMs)} per PR`,
+    ...(rulesSummary ? [rulesSummary] : []),
   ];
 }
 
@@ -46,6 +58,33 @@ function findingText(f: ResultFinding, r: CaseResult): string {
         ? 'other'
         : 'false alarm';
   return `${f.severity} ${f.category} "${cell(f.title)}" @ ${where(f)} (${hit})`;
+}
+
+/** Rules and custom checks cases: what the rules hid, each check's result, and what went wrong. */
+function rulesTable(rules: readonly CaseResult[]): string[] {
+  if (rules.length === 0) return [];
+  return [
+    '',
+    `Rules and custom checks (eval/cases-rules): ${rules.filter((r) => rulesVerdict(r) === 'as expected').length}/${rules.length} as expected.`,
+    '',
+    '| Case | Result | Hidden by rules | Checks | Problems |',
+    '| --- | --- | --- | --- | --- |',
+    ...rules.map((r) => {
+      const hidden =
+        (r.suppressed ?? [])
+          .map((f) => `"${cell(f.title)}" @ ${where(f)} (rule ${cell(f.rule)})`)
+          .join('<br>') || '-';
+      const checks =
+        (r.checks ?? [])
+          .map(
+            (c) =>
+              `${cell(c.checkId)}: ${c.status}${c.file ? ` @ ${c.file}${c.line ? `:${c.line}` : ''}` : ''}`,
+          )
+          .join('<br>') || '-';
+      const problems = rulesProblems(r).map(cell).join('<br>') || '-';
+      return `| ${r.id} | ${rulesVerdict(r)} | ${hidden} | ${checks} | ${problems} |`;
+    }),
+  ];
 }
 
 /** The markdown report saved next to the JSON in eval/results/. */
@@ -88,6 +127,7 @@ export function renderMarkdown(run: EvalRun): string {
         `| ${r.id} | ${caseVerdict(r)} | ${posted} | ${rejected} | ${usd(r.costUsd)} | ${secs(r.durationMs)} |`,
       );
     }
+    out.push(...rulesTable(run.runs.find((r) => r.model === model)?.rules ?? []));
     const sized = results.filter((r) => r.estimatedTokens && r.promptTokens);
     if (sized.length > 0) {
       const ratio = sized.reduce((s, r) => s + r.estimatedTokens! / r.promptTokens!, 0) / sized.length;

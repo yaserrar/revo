@@ -78,7 +78,16 @@ export type MockReview = {
   commitId: string;
   event: string;
   body: string;
+  /** Who submitted it: the App's bot for Revo's COMMENT reviews, a person otherwise. */
+  user: { login: string; type: 'User' | 'Bot' };
+  /** APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING (not submitted). */
+  state: string;
+  /** Null while PENDING. */
+  submittedAt: string | null;
 };
+
+/** Review states a person can leave on a PR (GET pulls/:n/reviews). */
+export const REVIEW_STATES = ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED', 'PENDING'] as const;
 
 export type MockReviewComment = {
   /** Someone other than the App wrote it (absent: the App's bot). */
@@ -574,6 +583,42 @@ export class MockAppState {
         resolvedBy: this.resolvedThreads.get(c.id) ?? null,
         reactions: this.reactions.get(c.id) ?? [],
       }));
+  }
+
+  /** Who resolved a thread, as GraphQL's `resolvedBy` shows it (null while unresolved). */
+  threadResolver(commentId: number): { login: string; databaseId: number } | null {
+    const login = this.resolvedThreads.get(commentId);
+    if (login === undefined) return null;
+    return { login, databaseId: login === BOT.login ? BOT.id : mockUserId(login) };
+  }
+
+  /** A review submitted by a person (no webhook: Revo reads reviews when it needs them). */
+  addHumanReview(pull: MockPull, input: { login: string; state?: string; submittedAt?: string }): MockReview {
+    const state = input.state ?? 'COMMENTED';
+    if (!(REVIEW_STATES as readonly string[]).includes(state))
+      throw new MockError(422, `Unknown review state ${state}`);
+    const review: MockReview = {
+      id: this.nextObjectId(),
+      repoId: pull.repoId,
+      number: pull.number,
+      commitId: this.head(pull).sha,
+      event: state,
+      body: '',
+      user: { login: input.login, type: 'User' },
+      state,
+      submittedAt: state === 'PENDING' ? null : (input.submittedAt ?? new Date().toISOString()),
+    };
+    this.reviews.push(review);
+    return review;
+  }
+
+  /** The repository as GET /repos/:owner/:repo shows it (size in KB). */
+  repositoryPayload(repo: MockRepo) {
+    return {
+      ...this.repoPayload(repo),
+      size: 2048,
+      default_branch: 'main',
+    };
   }
 
   // ── Webhooks ──────────────────────────────────────────────────────────────

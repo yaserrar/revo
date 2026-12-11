@@ -1,15 +1,27 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { AiAccessPanel } from '~/components/accounts/ai-access-panel';
-import { PageHeader } from '~/components/layout/page-header';
-import { ReposView } from '~/components/repos/repos-view';
+import { PageHeader, PageHeaderSkeleton } from '~/components/layout/page-header';
+import { ReposSkeleton, ReposView } from '~/components/repos/repos-view';
 import { env } from '~/server/config/env';
 import { installUrlFor } from '~/server/modules/repos/install-url';
 
 export const metadata: Metadata = { title: 'Repos' };
 
+/**
+ * The repos list. Its skeleton is a Suspense fallback here, never a
+ * `repos/loading.tsx`: that would wrap `/repos/[id]` too and stop its 404 (spec F14).
+ */
 export default function ReposPage() {
   return (
-    <>
+    <Suspense
+      fallback={
+        <>
+          <PageHeaderSkeleton meta={false} />
+          <ReposSkeleton />
+        </>
+      }
+    >
       <PageHeader
         eyebrow="Repos"
         title="Where Revo reads."
@@ -20,6 +32,6 @@ export default function ReposPage() {
       <div id="ai-access" className="mt-16 scroll-mt-28">
         <AiAccessPanel />
       </div>
-    </>
+    </Suspense>
   );
 }

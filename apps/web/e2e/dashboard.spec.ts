@@ -13,31 +13,35 @@ async function signIn(page: Page, login = 'maya-chen') {
   await expect(page).toHaveURL(/\/overview$/);
 }
 
+/** No sideways scroll. At most 0: the page keeps a scrollbar gutter (`scrollbar-gutter: stable`). */
 async function noOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
 }
 
 test.describe('signed in as maya-chen (every repo)', () => {
   test.beforeEach(async ({ page }) => signIn(page));
 
-  test('overview shows the bento, the 30-day chart and the latest reviews', async ({ page }) => {
+  test('overview shows the bento, the daily chart and the latest reviews', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Maya');
-    for (const label of ['Average score · 7 days', 'Reviewed · 7d', 'Precision · 30d']) {
+    for (const label of ['Average score · 7 days', 'PRs reviewed · 7 days', 'Precision · 7 days']) {
       await expect(page.getByRole('heading', { name: label })).toBeVisible();
     }
-    await expect(page.getByText('Average score · 30 days')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Spent · [A-Z][a-z]+$/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Average score per day · 7 days' })).toBeVisible();
     const latest = page
       .getByRole('region', { name: /Fresh off the queue/ })
       .getByRole('listitem')
-      .getByRole('link');
+      .locator('[data-row-link]');
     await expect(latest).toHaveCount(10);
     await latest.nth(1).click();
-    await expect(page).toHaveURL(/\/prs\/[^/?]+\?review=/);
+    await expect(page).toHaveURL(/\/prs\/[^/?]+$/);
   });
 
   test('pull requests filter, search and paginate through the URL', async ({ page }) => {
     await page.goto('/prs');
-    await expect(page.getByText(/of 42/)).toBeVisible();
+    await expect(page.getByText(/of 42/).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page).toHaveURL(/page=2/);
@@ -58,7 +62,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
     await page.getByRole('searchbox', { name: 'Search pull requests' }).fill('promo');
     await expect(page).toHaveURL(/q=promo/);
     await expect(page.locator('tbody tr')).not.toHaveCount(0);
-    for (const row of await page.locator('tbody tr a').allTextContents())
+    for (const row of await page.locator('tbody tr a[href^="/prs/"]').allTextContents())
       expect(row.toLowerCase()).toContain('promo');
 
     await page.reload();
@@ -67,14 +71,14 @@ test.describe('signed in as maya-chen (every repo)', () => {
 
   test('a PR shows its score, breakdown, findings and takes feedback', async ({ page }) => {
     await page.goto('/prs?state=merged&blockers=yes');
-    await page.locator('tbody tr a').first().click();
+    await page.locator('tbody tr a[href^="/prs/"]').first().click();
     await expect(page).toHaveURL(/\/prs\/[^/?]+$/);
 
     await expect(page.getByRole('img', { name: /Score \d+ out of 100/ }).first()).toBeVisible();
     await expect(page.getByText('Every point lost has a reason')).toBeVisible();
     await expect(page.getByRole('heading', { name: /\d+ findings?/ })).toBeVisible();
-    await expect(page.getByText('Only open pull requests are reviewed.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Review again' })).toBeDisabled();
+    await expect(page.getByText('Merged PRs are not reviewed again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review again' })).toHaveCount(0);
 
     const card = page.locator('article').first();
     const useful = card.getByRole('button', { name: 'Useful' });
@@ -96,7 +100,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
     const rejected = page.getByRole('button', { name: /Rejected by verification/ });
     if (await rejected.count()) {
       await rejected.click();
-      await expect(page.getByText('Why it was rejected').first()).toBeVisible();
+      await expect(page.getByText(/Why it was rejected|Hidden by rule/).first()).toBeVisible();
     }
     await expect(page.getByText('Run details')).toBeVisible();
     await expect(page.getByText('Tokens in')).toBeVisible();
@@ -133,8 +137,8 @@ test.describe('signed in as maya-chen (every repo)', () => {
     await expect(page.getByText('Score by repo')).toBeVisible();
     await page.getByRole('radio', { name: '7 days' }).click();
     await expect(page).toHaveURL(/range=7d/);
-    await expect(page.getByText('Average score per day · 7 days')).toBeVisible();
-    await expect(page.getByText('Hot files')).toBeVisible();
+    await expect(page.getByText('Average score per day · 7 days').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Most flagged files' })).toBeVisible();
   });
 
   test('the command menu searches pull requests', async ({ page }) => {
@@ -156,7 +160,7 @@ test.describe('signed in as maya-chen (every repo)', () => {
       await noOverflow(page);
     }
     await page.goto('/prs');
-    await page.getByRole('button', { name: 'Score', exact: true }).click();
+    await page.getByRole('button', { name: 'Score filter' }).click();
     await expect(page.getByText('Score range')).toBeVisible();
     await noOverflow(page);
     await page.keyboard.press('Escape');

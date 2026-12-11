@@ -25,6 +25,25 @@ then **Install on GitHub** and pick your repos. Nothing to run. To run your own 
   show the real precision rate.
 - **Visible cost.** Every comment and review shows tokens and dollars. Prompt caching, a 90-second
   debounce, size limits and a monthly budget per repo keep it bounded.
+- **It learns, and you can check it.** A **Wrong** vote becomes a visible rule
+  (`Do not report "…" in src/lib/**`) that hides the same false alarm next time, with Undo; custom
+  checks in plain English (`Never call console.log in src/`) are answered in the same review, with no
+  extra AI call.
+
+## A page per repo
+
+`/repos/<id>` has five tabs, all in the URL (`?tab=…&range=7d|30d|90d`):
+
+- **Summary:** what Revo raised and what got fixed (`22 raised · 10 fixed · 4 dismissed · 8 open`), tiles
+  with daily-snapshot sparklines, and a "Needs attention" list (stale PRs, vulnerable packages, the top
+  hotspot, noisy rules, failed checks).
+- **Review quality:** the fixed / dismissed / open lists, precision over time, the rules Revo learned and
+  the custom checks.
+- **Code health:** hotspots (files that change often and are hard to read), folders known by one person,
+  and vulnerable or outdated dependencies (npm and PyPI, looked up on OSV.dev), from a nightly scan of a
+  temporary clone that is deleted afterwards.
+- **Flow:** time to first human review and to merge, PR sizes, PRs per week, stale PRs.
+- **Settings:** the review settings and a weekly digest by email (SMTP) or Slack.
 
 ## Screenshots
 
@@ -66,13 +85,13 @@ flowchart LR
 | Package             | What it holds                                                                                                                                                                |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web`          | Dashboard (App Router), webhook route, Auth.js, route handlers → services → presenters                                                                                       |
-| `apps/worker`       | BullMQ consumer: skip rules, GitHub fetch, `reviewChanges`, publish, save; retries and failure handling                                                                      |
+| `apps/worker`       | BullMQ consumers: reviews (skip rules, GitHub fetch, `reviewChanges`, publish, save; retries) and insights (snapshots, repo scans, PR flow sync, weekly digests)             |
 | `packages/review`   | The engine without GitHub: file filters, size limits, context building, Claude passes, verification, dedupe, snippets, score, pricing; a deterministic fake engine for tests |
 | `packages/github`   | Octokit App client, REST helpers, comment and check rendering, inline placement, webhook verification, App manifest                                                          |
 | `packages/db`       | Prisma 7 schema, migrations, demo seed                                                                                                                                       |
 | `packages/shared`   | Constants, Zod schemas, DTOs, the queue contract, diff parser                                                                                                                |
-| `tools/mock-github` | A stand-in for github.com and api.github.com (OAuth, App API, signed webhooks, test hooks)                                                                                   |
-| `eval`              | 15 PRs on a demo repo with known answers, and the runner                                                                                                                     |
+| `tools/mock-github` | A stand-in for github.com and api.github.com (OAuth, App API, signed webhooks, test hooks), plus OSV, npm/PyPI and Slack stand-ins                                           |
+| `eval`              | 15 PRs on a demo repo with known answers, 2 rule and check cases, and the runner                                                                                             |
 
 ## Evaluation
 
@@ -129,10 +148,16 @@ pnpm install
 pnpm setup:local            # writes .env: mock GitHub, fake engine, fresh secrets, Postgres on 5433, Redis db 7
 #   Homebrew Postgres:  pnpm setup:local --database-url postgresql://$USER@localhost:5432/revo_dev
 #   other Redis:        add --redis-url redis://host:port/db
-pnpm db:migrate && pnpm db:seed   # creates revo_dev, then fills it with demo data
+pnpm db:migrate             # creates revo_dev and applies the migrations
+REVO_SEED_ALLOW=<your new database> pnpm db:seed   # demo data; wipes that database first
 pnpm mock:github            # terminal 1: mock GitHub on :4830 (sign-in, App API, webhooks)
 pnpm dev                    # terminal 2: web on :3830 + worker
 ```
+
+The seed wipes the database it fills, so it refuses any database that is not a scratch one
+(`revo_rate`, `revo_test`, `revo_shots`) unless you name it in `REVO_SEED_ALLOW`: the name at the end of
+`DATABASE_URL` in the `.env` that `setup:local` just wrote. Only do that for a database you created a
+minute ago and that holds nothing you need; never once it has real data.
 
 Open http://localhost:3830 and **Sign in with GitHub**: the mock signs you in as `maya-chen`, who
 sees the seeded `northwind-labs` repos. To see a review happen, open a PR through the mock:
@@ -147,6 +172,14 @@ curl localhost:4830/__mock/repos/northwind-labs/storefront/pulls/1000/activity
 
 The PR also appears at http://localhost:3830/prs with its score. The mock forgets its PRs when it
 restarts and numbers them from 1000 again.
+
+**Already ran Revo before?** After pulling, apply the new migrations to your own database with
+`pnpm db:deploy` (they only add tables and columns); until then the dashboard and the worker fail on it.
+
+Repo scans (Code health) need `git` on the worker's machine. Weekly digests are written as JSON files to
+`DIGEST_LOG_DIR` (default `$TMPDIR/revo-digests`) unless `SMTP_URL` is set; the seeded Slack digest posts to
+the mock. Neither runs on its own during a short local session: scans run at 03:00 UTC and digests at
+08:00 UTC on their weekday, or now with **Refresh now** (Code health) and **Send a test** (Settings).
 
 With `REVO_ENGINE=fake` (what setup:local writes) reviews are deterministic and free, but the fake
 engine only pattern-matches a dozen known bugs. Put an `ANTHROPIC_API_KEY` in `.env` and leave
@@ -180,16 +213,28 @@ pnpm review:local --diff /tmp/change.patch --repo /path/to/your/repo --engine cl
 ```sh
 pnpm check                  # typecheck + lint + unit/integration tests in every package (needs Postgres + Redis)
 pnpm db:test:prepare        # once: migrations on revo_test
-pnpm test:e2e               # production build + Playwright (Chrome, headless) against the mock GitHub
+pnpm test:e2e               # production build + Playwright (Chrome, headless) against the mock GitHub, on revo_rate
 pnpm test:claude            # one PR through the real Claude API (needs ANTHROPIC_API_KEY; a few cents)
 ```
 
-The end-to-end suite starts the mock GitHub and `next start` on 3831, and its own worker. It covers
+The end-to-end suite runs on a scratch database (`E2E_DATABASE_URL`, default `revo_rate`; it refuses
+anything but `revo_rate`, `revo_test` and `revo_shots`), so prepare it once:
+
+```sh
+createdb -h localhost -p 5433 revo_rate
+E2E_DATABASE_URL=postgresql://$USER@localhost:5433/revo_rate node packages/db/scripts/migrate-scratch.mjs
+DATABASE_URL=postgresql://$USER@localhost:5433/revo_rate pnpm db:seed
+```
+
+It starts the mock GitHub and `next start` on 3831 (both pointed at the mock, whatever `.env` says),
+and its own worker. It covers
 sign-in, the dashboard pages, access limits, and the whole product flow: install → a buggy PR gets
 a red check, one summary comment and inline comments → feedback moves precision → a new model and
 ignored files change the next review → a fix edits the same comment with "Previous review: … → 100"
 → a $0 budget gives a neutral "Monthly budget reached" → a failing Claude API gives a neutral
-"Revo couldn't review this PR" while the worker keeps running → uninstall deletes every row.
+"Revo couldn't review this PR" while the worker keeps running → uninstall deletes every row. A custom check
+added before the first PR shows in the summary comment and fails the check. The repo page specs cover the
+five tabs, rules and checks, code health, the digest preview and unsubscribing.
 
 ## Deploy
 

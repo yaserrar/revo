@@ -75,6 +75,7 @@ function done(findings: ReviewedFinding[], rejected: ReviewedFinding[] = []): Do
     counts: score.counts,
     breakdown: score.breakdown,
     usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    checks: [],
     model: 'claude-sonnet-5-5',
     engine: 'fake',
     filesReviewed: 1,

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { repoRef } from '@revo/github';
 import { mockUserId, type MockPull } from '@revo/mock-github';
 import { DISMISSED_REASON } from '@revo/review';
-import { syncPullRequestFeedback } from '../src/review/feedback';
+import { FEEDBACK_ACCESS_MAX_AGE_MS, syncPullRequestFeedback } from '../src/review/feedback';
 import { runReviewJob } from '../src/review/job';
 import { sweepFeedback } from '../src/review/track';
 import { createWorld, TEST_DATABASE_URL, type World } from './world';
@@ -125,8 +125,9 @@ describe.runIf(Boolean(TEST_DATABASE_URL))('one-click fixes, GitHub feedback and
       hook('-1', login);
 
       const octokit = await w.deps().github.installation(Number(w.installation.githubId));
+      const app = await w.deps().github.identity();
       const pr = await prRow(pull);
-      const sync = await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr);
+      const sync = await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr, { app });
       expect(sync.saved).toBe(2);
       const rows = await w.prisma.feedback.findMany({
         where: { findingId: finding!.id, source: 'github' },
@@ -140,14 +141,14 @@ describe.runIf(Boolean(TEST_DATABASE_URL))('one-click fixes, GitHub feedback and
 
       // Mallory takes the 👎 back; a second sync without changes writes nothing.
       hook('-1', 'mallory', true);
-      const again = await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr);
+      const again = await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr, { app });
       expect(again).toMatchObject({ saved: 0, removed: 1 });
 
       // After a new push the reaction moves to the newest finding of the thread, keeping its date.
       const created = rows[0]!.createdAt;
       w.app.pushCommit(pull, [{ path: 'src/util.ts', after: 'export const two = 2;\n' }]);
       await runReviewJob(w.payload(pull), FIRST, w.deps());
-      await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr);
+      await syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), pr, { app });
       const [latest] = await findingsOf(pull, w.app.head(pull).sha);
       const moved = await w.prisma.feedback.findMany({
         where: { source: 'github', githubLogin: 'jonas-weber' },
@@ -209,5 +210,179 @@ describe.runIf(Boolean(TEST_DATABASE_URL))('one-click fixes, GitHub feedback and
         where: { source: 'github', finding: { review: { pullRequestId: pr.id } } },
       }),
     ).toBe(1);
+  });
+
+  describe('rules from GitHub feedback (spec 4.6)', () => {
+    const suffix = () => Math.random().toString(36).slice(2, 8);
+    /** A Revo user with `permission` on the world's repo, known to GitHub as `login`. */
+    const revoUser = async (permission: 'read' | 'write' | 'maintain') => {
+      const login = `writer-${suffix()}`;
+      const user = await w.prisma.user.create({ data: { githubId: BigInt(mockUserId(login)), login } });
+      await w.prisma.repoAccess.create({ data: { userId: user.id, repoId: w.repo.id, permission } });
+      return { ...user, login };
+    };
+    const sync = async (pull: MockPull) => {
+      const octokit = await w.deps().github.installation(Number(w.installation.githubId));
+      const app = await w.deps().github.identity();
+      return syncPullRequestFeedback(w.prisma, octokit, repoRef(w.repo.fullName), await prRow(pull), { app });
+    };
+    const rulesOf = (findingIds: string[]) =>
+      w.prisma.repoRule.findMany({ where: { repoId: w.repo.id, sourceFindingId: { in: findingIds } } });
+    const users: string[] = [];
+    afterAll(async () => {
+      await w.prisma.user.deleteMany({ where: { id: { in: users } } });
+    });
+
+    it('a thread resolved by the PR author is dismissed and teaches no rule', async () => {
+      const { pull, comment, sha } = await open();
+      w.app.resolvedThreads.set(comment.id, 'maya-chen');
+      expect(await sync(pull)).toMatchObject({ rules: 0 });
+      const [finding] = await findingsOf(pull, sha);
+      expect(finding!.resolution).toBe('dismissed');
+      expect(await rulesOf([finding!.id])).toEqual([]);
+    });
+
+    it('a thread the App resolved is left alone for the review that fixed it', async () => {
+      const { pull, comment, sha } = await open();
+      w.app.resolvedThreads.set(comment.id, w.app.bot.login);
+      expect(await sync(pull)).toMatchObject({ rules: 0 });
+      const [finding] = await findingsOf(pull, sha);
+      expect(finding!.resolution).toBeNull();
+      expect(await rulesOf([finding!.id])).toEqual([]);
+    });
+
+    it('a thread resolved by a writer is dismissed with a disabled rule suggestion; a reader’s is not', async () => {
+      const writer = await revoUser('write');
+      const reader = await revoUser('read');
+      users.push(writer.id, reader.id);
+
+      const byReader = await open();
+      w.app.resolvedThreads.set(byReader.comment.id, reader.login);
+      await sync(byReader.pull);
+      const [readerFinding] = await findingsOf(byReader.pull, byReader.sha);
+      expect(readerFinding!.resolution).toBe('dismissed');
+      expect(await rulesOf([readerFinding!.id])).toEqual([]);
+
+      const { pull, comment, sha } = await open();
+      w.app.resolvedThreads.set(comment.id, writer.login);
+      expect(await sync(pull)).toMatchObject({ rules: 1 });
+      const [finding] = await findingsOf(pull, sha);
+      expect(finding!.resolution).toBe('dismissed');
+      const [suggestion] = await rulesOf([finding!.id]);
+      expect(suggestion).toMatchObject({
+        source: 'github_resolved',
+        enabled: false,
+        editedAt: null,
+        createdByUserId: writer.id,
+        createdByLogin: writer.login,
+        sourcePullRequestId: (await prRow(pull)).id,
+        sourceTitle: 'Loop reads one element past the end',
+        category: 'bug',
+        pathGlob: 'src/**',
+        text: 'Do not report "Loop reads one element past the end" (Bug) in src/**.',
+      });
+      // Idempotent: the next sync creates nothing more.
+      expect(await sync(pull)).toMatchObject({ rules: 0 });
+    });
+
+    it('a finding fixed after its thread was resolved counts as fixed and loses its suggestion', async () => {
+      const writer = await revoUser('maintain');
+      users.push(writer.id);
+      const { pull, comment, sha } = await open();
+      // The author fixed the line and a maintainer clicked Resolve before Revo's next review.
+      w.app.resolvedThreads.set(comment.id, writer.login);
+      w.app.pushCommit(pull, [{ path: 'src/cart.ts', after: CART_FIXED }]);
+      expect(await runReviewJob(w.payload(pull), FIRST, w.deps())).toMatchObject({
+        outcome: 'done',
+        score: 100,
+      });
+      const [finding] = await findingsOf(pull, sha);
+      expect(finding).toMatchObject({ resolution: 'fixed', resolvedSha: w.app.head(pull).sha });
+      expect(await rulesOf([finding!.id])).toEqual([]);
+    });
+
+    it('a 👎 by a writer teaches an enabled rule once; a 👎 by anyone else is feedback only', async () => {
+      const writer = await revoUser('write');
+      users.push(writer.id);
+      const { pull, comment, sha } = await open();
+      w.app.react(comment.id, 'THUMBS_DOWN', 'mallory');
+      expect(await sync(pull)).toMatchObject({ saved: 1, rules: 0 });
+      w.app.react(comment.id, 'THUMBS_DOWN', writer.login);
+      expect(await sync(pull)).toMatchObject({ saved: 1, rules: 1 });
+      const [finding] = await findingsOf(pull, sha);
+      const [learned] = await rulesOf([finding!.id]);
+      expect(learned).toMatchObject({
+        source: 'github_vote',
+        enabled: true,
+        createdByLogin: writer.login,
+        titleKey: 'loop reads one element past the end',
+      });
+      // The reaction moves to the next review's row of the same thread: still one rule.
+      w.app.pushCommit(pull, [{ path: 'src/util.ts', after: 'export const six = 6;\n' }]);
+      await runReviewJob(w.payload(pull), FIRST, w.deps());
+      await sync(pull);
+      expect(
+        await w.prisma.repoRule.count({
+          where: {
+            repoId: w.repo.id,
+            source: 'github_vote',
+            titleKey: 'loop reads one element past the end',
+          },
+        }),
+      ).toBe(1);
+    });
+
+    const clearRules = () => w.prisma.repoRule.deleteMany({ where: { repoId: w.repo.id } });
+
+    it('a rule a maintainer deleted stays deleted when the 👎 moves to the next review', async () => {
+      await clearRules();
+      const writer = await revoUser('write');
+      users.push(writer.id);
+      const { pull, comment } = await open();
+      w.app.react(comment.id, 'THUMBS_DOWN', writer.login);
+      expect(await sync(pull)).toMatchObject({ rules: 1 });
+      await clearRules();
+      // The next push carries the finding; the review reads the feedback again and moves the 👎.
+      w.app.pushCommit(pull, [{ path: 'src/util.ts', after: 'export const seven = 7;\n' }]);
+      await runReviewJob(w.payload(pull), FIRST, w.deps());
+      expect(await sync(pull)).toMatchObject({ rules: 0 });
+      expect(await w.prisma.repoRule.count({ where: { repoId: w.repo.id } })).toBe(0);
+    });
+
+    it('a writer’s 👎 after the thread was resolved turns the suggestion into their enabled rule', async () => {
+      await clearRules();
+      const resolver = await revoUser('maintain');
+      const writer = await revoUser('write');
+      users.push(resolver.id, writer.id);
+      const { pull, comment, sha } = await open();
+      w.app.resolvedThreads.set(comment.id, resolver.login);
+      expect(await sync(pull)).toMatchObject({ rules: 1 });
+      w.app.react(comment.id, 'THUMBS_DOWN', writer.login);
+      expect(await sync(pull)).toMatchObject({ saved: 1, rules: 1 });
+      const [finding] = await findingsOf(pull, sha);
+      const rules = await rulesOf([finding!.id]);
+      expect(rules).toHaveLength(1);
+      expect(rules[0]).toMatchObject({
+        source: 'github_vote',
+        enabled: true,
+        editedAt: null,
+        createdByUserId: writer.id,
+        createdByLogin: writer.login,
+      });
+    });
+
+    it('a 👎 by a writer whose access was last checked days ago is feedback only', async () => {
+      await clearRules();
+      const writer = await revoUser('write');
+      users.push(writer.id);
+      await w.prisma.repoAccess.update({
+        where: { userId_repoId: { userId: writer.id, repoId: w.repo.id } },
+        data: { checkedAt: new Date(Date.now() - FEEDBACK_ACCESS_MAX_AGE_MS - 3_600_000) },
+      });
+      const { pull, comment } = await open();
+      w.app.react(comment.id, 'THUMBS_DOWN', writer.login);
+      expect(await sync(pull)).toMatchObject({ saved: 1, rules: 0 });
+      expect(await w.prisma.repoRule.count({ where: { repoId: w.repo.id } })).toBe(0);
+    });
   });
 });

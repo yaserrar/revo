@@ -4,7 +4,7 @@ import { DEPLOY_GUIDE_URL, SOURCE_URL } from '~/constants/site';
 import { signInWithGithub } from '~/server/auth/actions';
 
 const linkClass =
-  'rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  'hit-area rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
 
 /** Footer of the public pages: landing, privacy, terms. */
 export function SiteFooter({ signedIn }: { signedIn: boolean }) {
@@ -15,11 +15,11 @@ export function SiteFooter({ signedIn }: { signedIn: boolean }) {
           <Link
             href="/"
             aria-label="Revo, home"
-            className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="hit-area rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <Wordmark />
           </Link>
-          <span className="font-mono text-[0.6875rem]">MIT · {new Date().getFullYear()}</span>
+          <span className="font-mono text-xs">MIT · {new Date().getFullYear()}</span>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
           <a href={SOURCE_URL} target="_blank" rel="noreferrer" className={linkClass}>

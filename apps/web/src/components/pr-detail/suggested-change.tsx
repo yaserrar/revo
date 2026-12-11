@@ -29,7 +29,7 @@ export function SuggestedChange({ finding }: { finding: FindingDto }) {
   if (!lines) return null;
   return (
     <figure className="mt-4 min-w-0">
-      <figcaption className="mb-2 font-mono text-[0.6875rem] text-muted-foreground">
+      <figcaption className="mb-2 font-mono text-xs text-muted-foreground">
         {finding.posted ? 'One click on GitHub: Apply suggestion' : 'Exact change'}
       </figcaption>
       <div

@@ -18,11 +18,13 @@ export function FindingCard({
   finding,
   position,
   reviewId,
+  repoId,
   login,
 }: {
   finding: FindingDto;
   position: number;
   reviewId: string;
+  repoId: string;
   login: string;
 }) {
   const f = finding;
@@ -51,11 +53,11 @@ export function FindingCard({
           <CategoryChip category={f.category} />
           <FindingStatusChip finding={f} />
           {f.originalSeverity && f.originalSeverity !== f.severity ? (
-            <span className="font-mono text-[0.6875rem] text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               lowered from {SEVERITY_LABELS[f.originalSeverity].toLowerCase()} by verification
             </span>
           ) : null}
-          <span className="ml-auto font-mono text-[0.6875rem] text-muted-foreground" title="Model confidence">
+          <span className="ml-auto font-mono text-xs text-muted-foreground" title="Model confidence">
             {formatPercent(f.confidence)} sure
           </span>
         </div>
@@ -105,7 +107,7 @@ export function FindingCard({
       </div>
 
       <footer className="border-t border-border bg-paper-sunken/60 px-5 py-4 sm:px-7">
-        <FeedbackBar finding={f} reviewId={reviewId} login={login} />
+        <FeedbackBar finding={f} reviewId={reviewId} repoId={repoId} login={login} />
       </footer>
     </motion.article>
   );

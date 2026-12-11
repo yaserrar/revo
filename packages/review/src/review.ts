@@ -2,6 +2,7 @@ import { REVIEW_LIMITS } from '@revo/shared';
 import { buildReviewContext } from './context';
 import { filterFiles, isRecent, largePrNote, selectFiles } from './files';
 import {
+  applyLearnedRules,
   applyVerifications,
   compareFindings,
   selectConfirmed,
@@ -10,7 +11,8 @@ import {
 } from './postprocess';
 import { isReviewEngineError, withEarlierUsage } from './errors';
 import { addUsage, isPricedModel, roundUsd, usageCostUsd, ZERO_USAGE } from './pricing';
-import { renderInstructions, SYSTEM_PROMPT } from './prompts';
+import { renderCustomChecks, renderInstructions, renderLearnedRules, SYSTEM_PROMPT } from './prompts';
+import { CHECK_NOT_EVALUATED } from './engines/tool-schemas';
 import { collectRelatedFiles } from './related';
 import { computeScore } from './score';
 import { buildSnippet } from './snippet';
@@ -19,18 +21,47 @@ import { collectNameUsages } from './usages';
 import { estimateTokens, PASS_RESERVE_TOKENS } from './tokens';
 import type {
   ChangedFile,
+  CheckResult,
+  CustomCheck,
   EngineContext,
   RelatedFile,
   ReviewedFinding,
+  ReviewCheckOutcome,
   ReviewInput,
   ReviewOutcome,
   SkippedFile,
 } from './types';
 
-/** Tokens left for the context in each pass: the hard limit minus the system prompt and the reserve. */
-export function contextBudgetTokens(instructions: string): number {
-  const system = estimateTokens(SYSTEM_PROMPT) + estimateTokens(renderInstructions(instructions) ?? '');
+/**
+ * Tokens left for the context in each pass: the hard limit minus the system
+ * prompt, the repo's instructions, `extraSystem` (its learned rules and custom
+ * checks) and the reserve.
+ */
+export function contextBudgetTokens(instructions: string, extraSystem = ''): number {
+  const system =
+    estimateTokens(SYSTEM_PROMPT) +
+    estimateTokens(renderInstructions(instructions) ?? '') +
+    estimateTokens(extraSystem);
   return REVIEW_LIMITS.maxInputTokensPerPass - system - PASS_RESERVE_TOKENS;
+}
+
+/** Each check sent, with pass 1's result (a check the engine did not answer: not applicable). */
+function checkOutcomes(
+  checks: readonly CustomCheck[],
+  results: readonly CheckResult[] | undefined,
+): ReviewCheckOutcome[] {
+  const byId = new Map((results ?? []).map((r) => [r.checkId, r]));
+  return checks.map((c) => ({
+    ...(byId.get(c.id) ?? {
+      checkId: c.id,
+      status: 'not_applicable' as const,
+      reason: CHECK_NOT_EVALUATED,
+      file: null,
+      line: null,
+    }),
+    name: c.name,
+    mode: c.mode,
+  }));
 }
 
 /**
@@ -42,6 +73,8 @@ export function contextBudgetTokens(instructions: string): number {
 export async function reviewChanges(input: ReviewInput): Promise<ReviewOutcome> {
   const started = Date.now();
   const { settings, engine } = input;
+  const rules = input.rules ?? [];
+  const checks = input.checks ?? [];
   if (!isPricedModel(settings.model)) throw new Error(`Unknown model "${settings.model}"`);
 
   const filtered = filterFiles(input.files, settings.ignoreGlobs);
@@ -79,7 +112,8 @@ export async function reviewChanges(input: ReviewInput): Promise<ReviewOutcome> 
   const extra = [...names.extra, ...callers];
   const related = mergeRelated(input.related, [...extra, ...collected], extra.length);
 
-  const budget = contextBudgetTokens(settings.instructions);
+  const extraSystem = [renderLearnedRules(rules), renderCustomChecks(checks)].filter(Boolean).join('\n\n');
+  const budget = contextBudgetTokens(settings.instructions, extraSystem);
   const context = buildReviewContext({
     pr: input.pr,
     files: sized.selected,
@@ -137,6 +171,8 @@ export async function reviewChanges(input: ReviewInput): Promise<ReviewOutcome> 
     settings,
     model: settings.model,
     context,
+    rules,
+    checks,
   };
 
   const pass1 = await engine.find(ctx);
@@ -148,10 +184,13 @@ export async function reviewChanges(input: ReviewInput): Promise<ReviewOutcome> 
         })
       : { verifications: [], usage: ZERO_USAGE };
 
-  const judged = applyVerifications(pass1.findings, verified.verifications, {
-    reviewedPaths,
-    categories: settings.categories,
-  });
+  const judged = applyLearnedRules(
+    applyVerifications(pass1.findings, verified.verifications, {
+      reviewedPaths,
+      categories: settings.categories,
+    }),
+    rules,
+  );
   const confirmed = selectConfirmed(judged, settings.maxFindings);
   const rejected = judged.filter((f) => !f.confirmed).sort(compareFindings);
 
@@ -179,6 +218,7 @@ export async function reviewChanges(input: ReviewInput): Promise<ReviewOutcome> 
       cacheWriteTokens: usage.cacheWriteTokens,
       costUsd: roundUsd(costUsd),
     },
+    checks: checkOutcomes(checks, pass1.checks),
     durationMs: Date.now() - started,
   };
 }

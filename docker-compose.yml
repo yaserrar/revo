@@ -145,6 +145,10 @@ services:
       # TOKEN_ENCRYPTION_KEY (and AUTH_SECRET, the key's source when TOKEN_ENCRYPTION_KEY is
       # unset) from .env to read the accounts' saved Anthropic keys: same values as web.
       GITHUB_CLIENT_SECRET: ''
+      # Repo insights: INSIGHTS_CONCURRENCY, SCAN_MAX_REPO_MB, SCAN_TIMEOUT_MS, OSV_API_URL,
+      # NPM_REGISTRY_URL, PYPI_URL, DIGEST_TRANSPORT, SMTP_URL, DIGEST_FROM come from .env.
+      # Scans clone into the container's temp folder; the test fixture is never used here.
+      SCAN_FIXTURE_DIR: ''
     depends_on:
       migrate: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -162,7 +166,8 @@ networks:
   # Traefik ↔ web only.
   edge:
     name: revo_edge
-  # web, worker, Postgres, Redis. Not `internal`: web and worker call GitHub and the Claude API.
+  # web, worker, Postgres, Redis. Not `internal`: web and worker call GitHub and the Claude API; the
+  # worker also clones repos and calls OSV.dev, npm, PyPI, SMTP and Slack webhooks.
   backend:
     name: revo_backend
 

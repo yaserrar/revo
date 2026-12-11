@@ -294,6 +294,20 @@ export function appDebugRoutes(state: MockAppState): MockRoute[] {
       },
     },
     {
+      // A person submits a review on the PR: {login, state?: APPROVED | CHANGES_REQUESTED | COMMENTED | …}. No webhook.
+      method: 'POST',
+      path: '/__mock/repos/:owner/:repo/pulls/:number/reviews',
+      handler: (req) => {
+        const login = str(json(req).login);
+        if (!login) throw new MockError(422, 'login is required');
+        const review = state.addHumanReview(pullOf(req), {
+          login,
+          ...(str(json(req).state) ? { state: str(json(req).state) } : {}),
+        });
+        return { status: 201, json: { id: review.id, state: review.state, submittedAt: review.submittedAt } };
+      },
+    },
+    {
       // A person resolves (or, with {resolved: false}, unresolves) the thread a review comment opened.
       method: 'POST',
       path: '/__mock/repos/:owner/:repo/pulls/:number/comments/:id/resolve',

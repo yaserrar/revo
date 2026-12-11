@@ -60,6 +60,11 @@ export async function handlePullRequestEvent(
     url: p.html_url,
     mergedAt: p.merged_at ? new Date(p.merged_at) : null,
     closedAt: p.closed_at ? new Date(p.closed_at) : null,
+    // PR flow (spec 4.2): sizes and GitHub's own activity time, when the payload has them.
+    ...(p.additions !== undefined ? { additions: p.additions } : {}),
+    ...(p.deletions !== undefined ? { deletions: p.deletions } : {}),
+    ...(p.changed_files !== undefined ? { changedFiles: p.changed_files } : {}),
+    ...(p.updated_at ? { githubUpdatedAt: new Date(p.updated_at) } : {}),
   };
   const pullRequest = await prisma.pullRequest.upsert({
     where: { repoId_number: { repoId: repo.id, number: p.number } },

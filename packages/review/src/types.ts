@@ -1,6 +1,9 @@
 import type {
+  CheckMode,
+  CheckStatus,
   EngineKind,
   Finding,
+  LearnedRule,
   ModelId,
   RepoSettings,
   ScoreBreakdownRow,
@@ -58,6 +61,27 @@ export type ReviewSettingsInput = Pick<
   'model' | 'categories' | 'ignoreGlobs' | 'threshold' | 'maxFindings' | 'instructions'
 >;
 
+/** A custom check of the repo, evaluated in pass 1 (checks turned off are never sent). */
+export type CustomCheck = {
+  id: string;
+  name: string;
+  mode: Exclude<CheckMode, 'off'>;
+  instructions: string;
+};
+
+/** Pass 1's answer for one custom check. `file`/`line` point at the code that decides a failure. */
+export type CheckResult = {
+  checkId: string;
+  status: CheckStatus;
+  /** Why, at most CHECK_REASON_MAX characters. */
+  reason: string;
+  file: string | null;
+  line: number | null;
+};
+
+/** A check result with the check's name and mode, as the review outcome lists it. */
+export type ReviewCheckOutcome = CheckResult & Pick<CustomCheck, 'name' | 'mode'>;
+
 /** What an engine sees: the files kept after filtering and size limits. */
 export type EngineContext = {
   pr: PrInfo;
@@ -67,10 +91,18 @@ export type EngineContext = {
   model: ModelId;
   /** The rendered context (PR, files, related files), within the token budget. */
   context: ReviewContext;
+  /** Rules learned from this repo's feedback (both passes see them). */
+  rules?: LearnedRule[];
+  /** Custom checks to evaluate in pass 1. */
+  checks?: CustomCheck[];
 };
 
-export type FindResult = { findings: Finding[]; usage: CallUsage };
-export type VerifyResult = { verifications: Verification[]; usage: CallUsage };
+/** Pass 2's answer, plus the learned rule a rejection follows (a known rule id only). */
+export type RuleVerification = Verification & { suppressedByRule?: string };
+
+/** `checks`: one result per custom check of the context (engines that cannot answer leave it out). */
+export type FindResult = { findings: Finding[]; checks?: CheckResult[]; usage: CallUsage };
+export type VerifyResult = { verifications: RuleVerification[]; usage: CallUsage };
 
 /**
  * A review engine runs the two AI passes. `fakeEngine` is deterministic and
@@ -103,6 +135,14 @@ export type ReviewInput = {
    * changed functions are given as context). Needs `readFile`.
    */
   searchUsages?: UsageSearch;
+  /**
+   * Enabled rules learned from this repo's feedback (newest first, at most
+   * MAX_PROMPT_RULES): shown to both passes, and a confirmed finding a rule
+   * matches is rejected.
+   */
+  rules?: LearnedRule[];
+  /** Custom checks (mode error or warning), evaluated in pass 1 with no extra call. */
+  checks?: CustomCheck[];
 };
 
 /** A finding ready to save and show. */
@@ -122,6 +162,8 @@ export type ReviewedFinding = Finding & {
    * open since then); absent for a problem first found by this review.
    */
   openSince?: string;
+  /** The learned rule that rejected it (pass 2 or the rule filter). */
+  suppressedByRuleId?: string;
 };
 
 /** `size_limit`: over the line or file limits; `token_budget`: did not fit in the tokens of a pass. */
@@ -161,6 +203,8 @@ export type ReviewOutcome =
       counts: SeverityCounts;
       breakdown: ScoreBreakdownRow[];
       usage: ReviewUsage;
+      /** One result per custom check sent (never change the score, label or passed). */
+      checks: ReviewCheckOutcome[];
     })
   | (OutcomeBase & {
       status: 'skipped';

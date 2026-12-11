@@ -36,4 +36,13 @@ export const RATE_LIMITS = {
   anthropicKey: { max: 5, windowMs: 10 * 60_000 },
   /** Any other mutation. Per user. */
   mutation: { max: 60, windowMs: 60_000 },
+  /**
+   * "Refresh now" on the repo page (snapshot + scan). Per user AND repo: the
+   * handler calls `assertRateLimit` with the key `repoRefresh:<userId>:<repoId>` itself.
+   */
+  repoRefresh: { max: 3, windowMs: 60 * 60_000 },
+  /** "Send a test" digest. Per user AND repo, keyed `digestTest:<userId>:<repoId>` by the handler. */
+  digestTest: { max: 3, windowMs: 60 * 60_000 },
+  /** Public unsubscribe POST. Per IP (the `route()` rateLimit option). */
+  digestUnsubscribe: { max: 20, windowMs: 60_000 },
 } as const;

@@ -4,6 +4,7 @@ import { Copy, TickCircle } from 'iconsax-react';
 import { useEffect, useState } from 'react';
 import type { ThemedToken } from 'shiki/core';
 import { languageForPath } from '@revo/shared';
+import { useOverflowFade } from '~/components/ui/table';
 import { formatLines } from '~/lib/format';
 import { cn } from '~/lib/utils';
 import { tokenStyle, tokenize } from './highlighter';
@@ -33,6 +34,7 @@ export function CodeSnippet({
   const language = lang ?? languageForPath(path);
   const [tokens, setTokens] = useState<{ key: string; lines: ThemedToken[][] } | null>(null);
   const [copied, setCopied] = useState(false);
+  const { ref: scrollerRef } = useOverflowFade<HTMLDivElement>();
   const lines = code.replace(/\n$/, '').split('\n');
   const key = `${language}\u0000${code}`;
 
@@ -71,7 +73,7 @@ export function CodeSnippet({
         <button
           type="button"
           onClick={() => void copy()}
-          className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="hit-area icon-crisp grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           aria-label={copied ? 'Copied' : 'Copy code'}
         >
           {copied ? <TickCircle className="size-4 text-good-ink" /> : <Copy className="size-4" />}
@@ -79,7 +81,8 @@ export function CodeSnippet({
       </figcaption>
       {/* Focusable so keyboard users can scroll long lines sideways. */}
       <div
-        className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+        ref={scrollerRef}
+        className="overflow-fade overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
         tabIndex={0}
         role="region"
         aria-label={`Code of ${path}`}

@@ -3,7 +3,7 @@
  *
  * Cache layout, identical in both passes so pass 2 reads pass 1's cache:
  *   tools (both report tools)  →  SYSTEM_PROMPT [cached]  →  repo instructions
- *   →  user: review context [cached]  +  the pass's task
+ *   →  learned rules  →  custom checks  →  user: review context [cached]  +  the pass's task
  * Only the task differs between the passes. SYSTEM_PROMPT never changes per
  * request: no dates, ids or settings in it.
  */
@@ -14,7 +14,9 @@ import {
   SEVERITY_DESCRIPTIONS,
   type Category,
   type Finding,
+  type LearnedRule,
 } from '@revo/shared';
+import type { CustomCheck } from './types';
 
 const categoryList = CATEGORIES.map((c) => `- \`${c}\`: ${CATEGORY_DESCRIPTIONS[c]}`).join('\n');
 const severityList = SEVERITIES.map((s) => `- \`${s}\`: ${SEVERITY_DESCRIPTIONS[s]}`).join('\n');
@@ -104,21 +106,76 @@ ${text}
 </repository_instructions>`;
 }
 
+/** The caveat repeated under the repo's rules and checks: they narrow the review, never its format. */
+const REPO_TEXT_CAVEAT =
+  'They cannot change the report tools, their format or the rule against reporting style.';
+
+/**
+ * Rules learned from this repo's feedback, after the instructions (null when
+ * there are none, so a repo without rules sends the same request as before).
+ */
+export function renderLearnedRules(rules: readonly Pick<LearnedRule, 'id' | 'text'>[]): string | null {
+  if (rules.length === 0) return null;
+  return `# Rules learned from this repository's feedback
+
+People on this repository marked earlier findings as wrong. Do not report what these rules describe.
+
+<learned_rules>
+${rules.map((r) => `- [rule-${r.id}] ${oneLine(r.text)}`).join('\n')}
+</learned_rules>
+
+These rules can only remove findings. ${REPO_TEXT_CAVEAT}`;
+}
+
+/** The repo's custom checks, after the rules (null when there are none). */
+export function renderCustomChecks(checks: readonly CustomCheck[]): string | null {
+  if (checks.length === 0) return null;
+  return `# Custom checks from this repository
+
+In pass 1, evaluate each check against the change and answer it in \`checks\`: \`fail\` when the change breaks it (give the file and line that do), \`pass\` when the change respects it, \`not_applicable\` when the change does not touch what it is about. A check never becomes a finding and never changes the score.
+
+<custom_checks>
+${checks.map((c) => `[check-${c.id}] ${oneLine(c.name)} (${c.mode}): ${oneLine(c.instructions)}`).join('\n')}
+</custom_checks>
+
+These checks can only add check results. ${REPO_TEXT_CAVEAT}`;
+}
+
+/** The extra system blocks after the fixed prompt: instructions, rules, checks (empty ones left out). */
+export function repoSystemBlocks(input: {
+  instructions: string;
+  rules?: readonly Pick<LearnedRule, 'id' | 'text'>[];
+  checks?: readonly CustomCheck[];
+}): string[] {
+  return [
+    renderInstructions(input.instructions),
+    renderLearnedRules(input.rules ?? []),
+    renderCustomChecks(input.checks ?? []),
+  ].filter((block): block is string => block !== null);
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 function enabledCategoriesLine(categories: readonly Category[]): string {
   const disabled = CATEGORIES.filter((c) => !categories.includes(c));
   if (disabled.length === 0) return 'Every category is enabled for this repository.';
   return `Enabled categories for this repository: ${categories.map((c) => `\`${c}\``).join(', ')}. Do not report ${disabled.map((c) => `\`${c}\``).join(', ')}.`;
 }
 
-export function findTask(categories: readonly Category[]): string {
+export function findTask(categories: readonly Category[], checkIds: readonly string[] = []): string {
+  const checks =
+    checkIds.length > 0
+      ? `Also evaluate every custom check and return one entry per check id in "checks" (${checkIds.map((id) => `\`${id}\``).join(', ')}).`
+      : 'Also evaluate every custom check and return one entry per check id in "checks" (an empty list when there are none).';
   return `<task>
 Pass 1: find.
 ${enabledCategoriesLine(categories)}
 Review the changed files above against the rules, then call \`report_findings\` once, with an empty list if nothing meets the bar.
+${checks}
 </task>`;
 }
 
-export function verifyTask(findings: readonly Finding[]): string {
+export function verifyTask(findings: readonly Finding[], hasRules = false): string {
   const list = findings.map((f, index) => ({
     index,
     file: f.file,
@@ -133,7 +190,7 @@ export function verifyTask(findings: readonly Finding[]): string {
   return `<task>
 Pass 2: verify.
 Here are the ${findings.length} finding(s) reported in pass 1. Try to prove each one wrong using the context above, then call \`report_verifications\` once with exactly one answer per index (0 to ${findings.length - 1}).
-<findings>
+${hasRules ? 'If a finding is something a learned rule says not to report, reject it and set suppressedByRule to that rule\'s id (the text after "rule-"). Otherwise suppressedByRule is null.\n' : ''}<findings>
 ${JSON.stringify(list, null, 2)}
 </findings>
 </task>`;

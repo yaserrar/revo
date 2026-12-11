@@ -83,9 +83,7 @@ function FreeTierUsage({ account }: { account: AccountAiAccessDto }) {
           kind="budget"
           label={`Free reviews used by ${account.installation.accountLogin} this month`}
         />
-        <p className="font-mono text-[0.6875rem] text-muted-foreground">
-          Resets on {resets} · Haiku and Sonnet only
-        </p>
+        <p className="font-mono text-xs text-muted-foreground">Resets on {resets} · Haiku and Sonnet only</p>
       </div>
       {usedUp ? (
         <Note tone="bad">{freeLimitText(account.installation.accountLogin, new Date(free.resetsAt))}</Note>
@@ -141,7 +139,7 @@ function RemoveKeyDialog({ account }: { account: AccountAiAccessDto }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-bad-ink hover:text-bad-ink">
+        <Button variant="outline" size="sm" className="text-bad-ink hover:text-bad-ink">
           <Trash className="size-4" />
           Remove key
         </Button>
@@ -235,7 +233,7 @@ function Actions({
         ) : null}
         {account.effective === 'subscription' ? (
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             disabled={setAccess.isPending}
             onClick={() => change('free', 'Back on the free tier')}
@@ -269,7 +267,7 @@ function AccountCard({
           <UserAvatar login={installation.accountLogin} src={installation.accountAvatarUrl} />
           <div className="min-w-0">
             <p className="truncate font-medium">{installation.accountLogin}</p>
-            <p className="eyebrow text-[0.625rem]">
+            <p className="text-xs text-ink-soft">
               {installation.accountType === 'Organization' ? 'Organisation' : 'Account'}
             </p>
           </div>
@@ -297,7 +295,7 @@ function AccountCard({
           </p>
         )}
         {account.updatedAt ? (
-          <p className="font-mono text-[0.6875rem] text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             Changed {formatDateTime(account.updatedAt)}
             {account.updatedBy ? ` by ${account.updatedBy}` : ''}
           </p>
@@ -339,7 +337,7 @@ export function AiAccessPanel() {
         <Skeleton className="h-64 rounded-3xl" />
       </div>
     );
-  if (isError) return <ErrorState message={error.message} onRetry={() => void refetch()} />;
+  if (isError) return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (data.items.length === 0) return null;
 
   return (

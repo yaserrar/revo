@@ -111,7 +111,7 @@ export function GlobEditor({
             spellCheck={false}
             autoComplete="off"
           />
-          <Button type="button" variant="outline" onClick={add} disabled={!draft.trim()}>
+          <Button type="button" variant="outline" onClick={add} disabled={!draft.trim()} className="hit-area">
             <Add className="size-4" />
             Add
           </Button>
@@ -124,7 +124,7 @@ export function GlobEditor({
       </div>
 
       <Collapsible open={showBuiltIn} onOpenChange={setShowBuiltIn}>
-        <CollapsibleTrigger className="eyebrow inline-flex items-center gap-1.5 rounded-md py-1 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <CollapsibleTrigger className="hit-area inline-flex text-[13px] font-medium text-ink-soft items-center gap-1.5 rounded-md py-1 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           Always ignored ({builtIn.length})
           <ArrowDown2 className={cn('size-3 transition-transform', showBuiltIn && 'rotate-180')} />
         </CollapsibleTrigger>
@@ -133,7 +133,7 @@ export function GlobEditor({
             {builtIn.map((g) => (
               <li
                 key={g}
-                className="max-w-full rounded-xl border border-border bg-paper-sunken px-2.5 py-1 font-mono text-[0.6875rem] break-all text-muted-foreground"
+                className="max-w-full rounded-xl border border-border bg-paper-sunken px-2.5 py-1 font-mono text-xs break-all text-muted-foreground"
               >
                 {g}
               </li>

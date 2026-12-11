@@ -7,10 +7,10 @@ import {
   MODELS,
   modelAllowedFor,
   modelName,
+  resolveWindow,
   type RepoSettingsDto,
 } from '@revo/shared';
 import { MODEL_PRICES } from '@revo/review';
-import { windowStart } from '~/lib/time-buckets';
 import type { RepoSettingsBody } from '~/schemas/repo-settings';
 import type { ReposDto, RepoSettingsPageDto } from '~/types/repo';
 import { prisma } from '../../config/prisma';
@@ -42,9 +42,14 @@ async function loadRepo(repoId: string) {
 }
 
 export const reposService = {
-  /** The Repos table: every accessible repo with its review stats and budget. */
+  /**
+   * The Repos table: every accessible repo with its review stats and budget.
+   * PRs reviewed and the average score use the fixed 30-day window (spec D2),
+   * so they match Trends and the repo page for the same 30 days.
+   */
   async list(repoIds: string[], now = new Date()): Promise<ReposDto> {
     if (repoIds.length === 0) return { items: [], installations: [] };
+    const { from, to } = resolveWindow('30d', now);
     const [repos, stats] = await Promise.all([
       prisma.repo.findMany({
         where: { id: { in: repoIds } },
@@ -53,8 +58,10 @@ export const reposService = {
       }),
       prisma.$queryRaw<RepoStatsRow[]>`
         SELECT r."repoId" AS repo_id,
-          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done')::int AS prs,
-          avg(r.score) FILTER (WHERE r.status = 'done' AND r."createdAt" >= ${windowStart(30, now)})::float8 AS avg_score,
+          count(DISTINCT r."pullRequestId") FILTER (WHERE r.status = 'done'
+            AND r."createdAt" >= ${from} AND r."createdAt" <= ${to})::int AS prs,
+          avg(r.score) FILTER (WHERE r.status = 'done'
+            AND r."createdAt" >= ${from} AND r."createdAt" <= ${to})::float8 AS avg_score,
           max(r."createdAt") AS last_at,
           (SELECT coalesce(sum(c."costUsd"), 0) FROM "ReviewCost" c
             WHERE c."repoId" = r."repoId" AND c."spentAt" >= ${startOfUtcMonth(now)})::float8 AS spent

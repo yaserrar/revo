@@ -288,3 +288,73 @@ export const BUILT_IN_IGNORE_GLOBS = [
   '**/*.{mp3,mp4,mov,webm,wav,ogg}',
   '**/*.{zip,gz,tgz,tar,rar,7z,jar,wasm,pdf,exe,dll,so,dylib,bin}',
 ] as const;
+
+// ── Repo insights (docs/specs/repo-insights.md §5) ──────────────────────────
+
+/** Where a learned rule came from (Prisma enum RuleSource). */
+export const RULE_SOURCES = ['vote', 'github_vote', 'github_resolved', 'manual'] as const;
+export type RuleSource = (typeof RULE_SOURCES)[number];
+export const RULE_SOURCE_LABELS: Record<RuleSource, string> = {
+  vote: 'Wrong vote',
+  github_vote: '👎 on GitHub',
+  github_resolved: 'Resolved thread on GitHub',
+  manual: 'Added by hand',
+};
+
+/** How a custom check counts (Prisma enum CheckMode). */
+export const CHECK_MODES = ['off', 'warning', 'error'] as const;
+export type CheckMode = (typeof CHECK_MODES)[number];
+export const CHECK_MODE_LABELS: Record<CheckMode, string> = {
+  off: 'Off',
+  warning: 'Warning',
+  error: 'Error',
+};
+
+/** One custom check's result in one review (Prisma enum CheckStatus). */
+export const CHECK_STATUSES = ['pass', 'fail', 'not_applicable'] as const;
+export type CheckStatus = (typeof CHECK_STATUSES)[number];
+export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = {
+  pass: 'Passed',
+  fail: 'Failed',
+  not_applicable: 'Not applicable',
+};
+
+/** Clone-based scans: hotspots and ownership (`code`), dependency health (`dependencies`). */
+export const SCAN_KINDS = ['code', 'dependencies'] as const;
+export type ScanKind = (typeof SCAN_KINDS)[number];
+
+export const SCAN_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
+export type ScanStatus = (typeof SCAN_STATUSES)[number];
+
+export const DIGEST_CHANNELS = ['email', 'slack'] as const;
+export type DigestChannel = (typeof DIGEST_CHANNELS)[number];
+
+/** A scheduled weekly digest, or a test sent from the settings. */
+export const DIGEST_KINDS = ['weekly', 'test'] as const;
+export type DigestKind = (typeof DIGEST_KINDS)[number];
+
+export const DELIVERY_STATUSES = ['sent', 'failed'] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+/** Custom checks per repo. */
+export const MAX_REPO_CHECKS = 10;
+/** Enabled learned rules sent to a review (newest first). */
+export const MAX_PROMPT_RULES = 30;
+export const RULE_TEXT_MAX = 300;
+export const CHECK_NAME_MAX = 50;
+export const CHECK_INSTRUCTIONS_MAX = 2000;
+/** A check result's reason is cut to this many characters. */
+export const CHECK_REASON_MAX = 400;
+export const DIGEST_MAX_RECIPIENTS = 10;
+/** Snapshot points a sparkline needs: `min(MIN_SNAPSHOT_POINTS, RANGE_DAYS[range])` (see `snapshotPointsNeeded`). */
+export const MIN_SNAPSHOT_POINTS = 14;
+/** Below this many votes in the window, precision over time is not charted. */
+export const MIN_PRECISION_VOTES = 10;
+/** An open, non-draft PR with no activity for this many days is stale. */
+export const STALE_PR_DAYS = 7;
+/** Days of git history a code scan reads. */
+export const HOTSPOT_WINDOW_DAYS = 90;
+/** Weekly digests go out at this hour (UTC) on the chosen weekday. */
+export const DIGEST_HOUR_UTC = 8;
+/** A rule that hid this many findings in the last 30 days is flagged "Check this rule: it hides a lot". */
+export const NOISY_RULE_SUPPRESSED_30D = 5;

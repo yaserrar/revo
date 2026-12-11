@@ -64,7 +64,36 @@ export const chartLine = {
   activeDot: { r: 4, strokeWidth: 2, stroke: 'var(--card)' },
 } as const;
 
+/** Straight segments between points (never smoothed): for charts that cannot use `charts/`. */
+export const chartLinear = {
+  type: 'linear',
+  strokeWidth: 2,
+  dot: false,
+  activeDot: { r: 4, strokeWidth: 2, stroke: 'var(--card)' },
+} as const;
+
 export const chartCursor = { stroke: 'var(--border)', strokeWidth: 1 } as const;
+
+/**
+ * The check threshold on score charts: dashed red, labelled "Fails below 70".
+ * <ReferenceLine {...failLine(70)} />
+ */
+export function failLine(value: number) {
+  return {
+    y: value,
+    stroke: 'var(--bad)',
+    strokeDasharray: '4 4',
+    strokeOpacity: 0.7,
+    label: {
+      value: `Fails below ${value}`,
+      position: 'insideBottomLeft',
+      offset: 6,
+      fill: 'var(--bad-ink)',
+      fontSize: 12,
+      fontFamily: 'var(--font-sans)',
+    },
+  } as const;
+}
 
 /**
  * The red threshold on a score chart: <ReferenceLine {...thresholdLine(70)} />.
@@ -87,32 +116,58 @@ export function thresholdLine(value: number) {
   } as const;
 }
 
-/** Tooltip card: mono label, one row per series with its swatch, values in ink. */
+/** One data point as Recharts passes it to the tooltip. */
+export type ChartPoint = Record<string, unknown>;
+
+/**
+ * Tooltip card: mono label, one row per series with its swatch, values in ink.
+ * `formatDetail` adds a muted line under a row ("3 reviews"); `footer` one
+ * line under all rows.
+ */
 export function ChartTooltip({
   active,
   payload,
   label,
   formatValue = (v) => String(v),
   formatLabel = (l) => String(l),
+  formatDetail,
+  footer,
 }: Partial<TooltipContentProps<number, string>> & {
-  formatValue?: (value: number, name: string) => ReactNode;
+  formatValue?: (value: number, name: string, dataKey: string, point: ChartPoint) => ReactNode;
   formatLabel?: (label: unknown) => ReactNode;
+  formatDetail?: (dataKey: string, point: ChartPoint) => ReactNode;
+  footer?: (point: ChartPoint) => ReactNode;
 }) {
-  if (!active || !payload?.length) return null;
+  // Series drawn twice (an area under its line) are left out once, with tooltipType="none".
+  const rows = payload?.filter((p) => p.type !== 'none') ?? [];
+  if (!active || rows.length === 0) return null;
   return (
     <div className="min-w-36 rounded-xl border border-border bg-popover px-3 py-2.5 shadow-elevated">
       <p className="eyebrow mb-2">{formatLabel(label)}</p>
       <ul className="space-y-1">
-        {payload.map((p) => (
-          <li key={String(p.dataKey ?? p.name)} className="flex items-center gap-2 text-xs">
-            <span className="size-2 rounded-[2px]" style={{ background: p.color }} aria-hidden="true" />
-            <span className="text-muted-foreground">{p.name}</span>
-            <span className="tabular ml-auto pl-3 font-mono text-foreground">
-              {formatValue(Number(p.value), String(p.name))}
-            </span>
-          </li>
-        ))}
+        {rows.map((p) => {
+          const key = String(p.dataKey ?? p.name);
+          const point = (p.payload ?? {}) as ChartPoint;
+          const detail = formatDetail?.(key, point);
+          return (
+            <li key={key} className="text-xs">
+              <span className="flex items-center gap-2">
+                <span className="size-2 rounded-[2px]" style={{ background: p.color }} aria-hidden="true" />
+                <span className="text-muted-foreground">{p.name}</span>
+                <span className="tabular ml-auto pl-3 font-mono text-foreground">
+                  {formatValue(Number(p.value), String(p.name), key, point)}
+                </span>
+              </span>
+              {detail ? <span className="mt-0.5 block pl-4 text-muted-foreground">{detail}</span> : null}
+            </li>
+          );
+        })}
       </ul>
+      {footer ? (
+        <p className="mt-2 border-t border-border pt-2 text-xs text-muted-foreground">
+          {footer((rows[0]?.payload ?? {}) as ChartPoint)}
+        </p>
+      ) : null}
     </div>
   );
 }

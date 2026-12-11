@@ -14,8 +14,8 @@ function Slider({
   thumbValueText,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root> & {
-  /** Accessible name of each thumb (the element with role="slider"). */
-  thumbLabel?: string;
+  /** Accessible name of each thumb (the element with role="slider"); an array names each thumb in order. */
+  thumbLabel?: string | string[];
   /** Spoken value of a thumb, e.g. "Red from 69 down". */
   thumbValueText?: (value: number) => string;
 }) {
@@ -50,7 +50,7 @@ function Slider({
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
-          aria-label={thumbLabel}
+          aria-label={Array.isArray(thumbLabel) ? thumbLabel[index] : thumbLabel}
           aria-valuetext={
             thumbValueText && _values[index] !== undefined ? thumbValueText(_values[index]) : undefined
           }

@@ -25,9 +25,7 @@ export function UserAvatar({
   return (
     <Avatar size={size} className={className}>
       {src ? <AvatarImage src={src} alt="" /> : null}
-      <AvatarFallback
-        className={cn('bg-paper-sunken font-mono text-[0.625rem] font-medium text-muted-foreground')}
-      >
+      <AvatarFallback className={cn('bg-paper-sunken font-mono text-xs font-medium text-muted-foreground')}>
         {initials(name || login)}
       </AvatarFallback>
     </Avatar>

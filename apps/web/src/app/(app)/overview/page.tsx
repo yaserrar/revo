@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { PageHeader } from '~/components/layout/page-header';
 import { OverviewView } from '~/components/overview/overview-view';
+import { OverviewRangeToggle } from '~/components/overview/range-toggle';
 import { requireUser } from '~/server/auth/session';
 import { env } from '~/server/config/env';
 import { installUrlFor } from '~/server/modules/repos/install-url';
@@ -26,6 +27,7 @@ export default async function OverviewPage() {
         eyebrow={`Overview · ${today}`}
         title={`${greeting(now.getHours())}, ${user.name?.split(' ')[0] ?? user.login}.`}
         description="Every reviewed pull request, its score, what it cost, and how often Revo was right."
+        actions={<OverviewRangeToggle />}
       />
       <OverviewView installUrl={installUrlFor(env.GITHUB_APP_SLUG)} />
     </>

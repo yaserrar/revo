@@ -1,4 +1,4 @@
-import { Clock, CloseCircle, Forbidden2, TickCircle } from 'iconsax-react';
+import { Clock, CloseCircle, Danger, Forbidden2, TickCircle } from 'iconsax-react';
 import {
   CATEGORY_LABELS,
   PR_STATE_LABELS,
@@ -16,6 +16,7 @@ import {
 import { cn } from '~/lib/utils';
 import { SEVERITY_CLASSES, TONE_CLASSES } from './tone';
 
+// No icon-crisp: chip icons draw a mark on a filled shape, and a heavier shape hides the mark.
 const chipBase =
   'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[0.6875rem] leading-none whitespace-nowrap';
 
@@ -106,17 +107,32 @@ export function PrStateChip({
   );
 }
 
+/**
+ * Review status. `stale` (a queued or running review that stopped moving,
+ * `ReviewDto.stale`) shows "Stalled" in warn, with no live animation.
+ */
 export function ReviewStatusChip({
   status,
   skipReason,
+  stale = false,
   className,
 }: {
   status: ReviewStatus;
   skipReason?: SkipReason | null;
+  stale?: boolean;
   className?: string;
 }) {
   const label =
     status === 'skipped' && skipReason ? SKIP_REASON_LABELS[skipReason] : REVIEW_STATUS_LABELS[status];
+  if (stale && (status === 'running' || status === 'queued')) {
+    const t = TONE_CLASSES.warn;
+    return (
+      <span className={cn(chipBase, t.soft, t.ink, t.border, className)}>
+        <Danger className="size-3.5" />
+        Stalled
+      </span>
+    );
+  }
   if (status === 'running' || status === 'queued') {
     return (
       <span
@@ -184,6 +200,25 @@ export function CheckChip({ passed, className }: { passed: boolean | null; class
     <span className={cn(chipBase, t.soft, t.ink, t.border, className)}>
       {passed ? <TickCircle className="size-3.5" /> : <CloseCircle className="size-3.5" />}
       {passed ? 'Check passed' : 'Check failed'}
+    </span>
+  );
+}
+
+/**
+ * The GitHub check as a 16 px mark beside a score: tick in good-ink when it
+ * passed, cross in bad-ink when it failed, nothing when there is no verdict.
+ * Pass `passed={!verdict.failed}` so a failed custom check shows red too.
+ */
+export function CheckMark({ passed, className }: { passed: boolean | null; className?: string }) {
+  if (passed === null) return null;
+  return (
+    <span className={cn('inline-flex shrink-0', passed ? 'text-good-ink' : 'text-bad-ink', className)}>
+      {passed ? (
+        <TickCircle className="size-4" aria-hidden="true" />
+      ) : (
+        <CloseCircle className="size-4" aria-hidden="true" />
+      )}
+      <span className="sr-only">{passed ? 'Check passed' : 'Check failed'}</span>
     </span>
   );
 }

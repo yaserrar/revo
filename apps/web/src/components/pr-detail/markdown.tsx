@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ThemedToken } from 'shiki/core';
 import { tokenStyle, tokenize } from '~/components/revo/highlighter';
-import { parseMarkdown, type Inline } from '~/lib/markdown';
+import { parseInline, parseMarkdown, type Inline } from '~/lib/markdown';
 import { cn } from '~/lib/utils';
 
 function renderInline(nodes: Inline[]): ReactNode[] {
@@ -95,4 +95,9 @@ export function Markdown({ source, lang, className }: { source: string; lang: st
       })}
     </div>
   );
+}
+
+/** One line of text with inline code, bold and italics (a check's instructions), as React elements. */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{renderInline(parseInline(text))}</>;
 }

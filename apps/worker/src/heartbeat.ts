@@ -6,8 +6,23 @@ import { join } from 'node:path';
 export const HEARTBEAT_FILE = join(tmpdir(), 'revo-worker.heartbeat');
 
 /**
+ * The worker's health check: every BullMQ worker (reviews and insights) is
+ * running and the database answers `ping`.
+ */
+export function workersHealthy(
+  workers: { isRunning(): boolean }[],
+  ping: () => Promise<unknown>,
+): () => Promise<boolean> {
+  return async () => {
+    if (!workers.every((w) => w.isRunning())) return false;
+    await ping();
+    return true;
+  };
+}
+
+/**
  * Writes the current time to `file` every `everyMs` while `healthy()` says
- * so (BullMQ worker running, Postgres answering). A stuck event loop or a
+ * so (BullMQ workers running, Postgres answering). A stuck event loop or a
  * lost database stops the beat and the container turns unhealthy.
  * Returns a function that stops the beat.
  */

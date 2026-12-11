@@ -45,9 +45,10 @@ function patchFinding(
 
 /**
  * "Useful" / "Wrong" with an optional note, optimistic: the card updates at
- * once and rolls back with a toast when the server refuses.
+ * once and rolls back with a toast when the server refuses. A Wrong vote may
+ * create a rule, so the repo's rules and insights refresh too.
  */
-export const useFindingFeedback = (reviewId: string, login: string) => {
+export const useFindingFeedback = (reviewId: string, login: string, repoId: string) => {
   const qc = useQueryClient();
   const key = qk.reviews.detail(reviewId);
   return useMutation({
@@ -75,6 +76,9 @@ export const useFindingFeedback = (reviewId: string, login: string) => {
       );
     },
     onSettled: () => {
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: qk.rules(repoId) });
+      void qc.invalidateQueries({ queryKey: qk.repoInsights.all(repoId) });
       void qc.invalidateQueries({ queryKey: qk.overview() });
       void qc.invalidateQueries({ queryKey: ['trends'] });
     },

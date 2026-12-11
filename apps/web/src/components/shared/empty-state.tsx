@@ -1,20 +1,26 @@
 import type { ComponentType, ReactNode } from 'react';
 import { cn } from '~/lib/utils';
+import { Heading, type HeadingLevel } from './heading';
 
-type IconType = ComponentType<{ className?: string }>;
+type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
 
-/** Every list has one: icon in a ringed disc, serif title, short guidance, optional action. */
+/**
+ * Every list has one: icon in a ringed disc, serif title, short guidance,
+ * optional action. `headingLevel` keeps the page outline without skipped levels.
+ */
 export function EmptyState({
   icon: Icon,
   title,
   description,
   action,
+  headingLevel = 2,
   className,
 }: {
   icon: IconType;
   title: string;
   description?: ReactNode;
   action?: ReactNode;
+  headingLevel?: HeadingLevel;
   className?: string;
 }) {
   return (
@@ -29,9 +35,11 @@ export function EmptyState({
           className="absolute inset-[-6px] rounded-full border border-dashed border-border"
           aria-hidden="true"
         />
-        <Icon className="size-6 text-muted-foreground" />
+        <Icon aria-hidden="true" className="size-6 text-muted-foreground" />
       </div>
-      <h3 className="display text-2xl">{title}</h3>
+      <Heading level={headingLevel} className="display text-2xl">
+        {title}
+      </Heading>
       {description ? (
         <p className="mt-2 max-w-sm text-sm text-pretty text-muted-foreground">{description}</p>
       ) : null}

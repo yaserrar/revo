@@ -10,17 +10,25 @@ import {
   TOTAL_BUGGY,
   TOTAL_FIXED,
 } from './support/pull-request';
-import { mock, MOCK_URL, rootEnv, startWorker, waitFor, type RunningWorker } from './support/services';
+import {
+  clearInsightsQueue,
+  mock,
+  MOCK_URL,
+  startWorker,
+  waitFor,
+  type RunningWorker,
+} from './support/services';
 
 /**
- * The whole product against the mock GitHub: install → PR reviewed (check,
- * summary comment, inline comments) → dashboard → feedback → settings change
+ * The whole product against the mock GitHub: install → custom check added →
+ * PR reviewed (check, summary comment with the custom check, inline comments) → dashboard → feedback → settings change
  * reflected by "Review again" → fix pushed (same comment, "→ 100") → $0 budget
  * (neutral "Monthly budget reached") → Claude failure (neutral "couldn't
  * review") → uninstall deletes everything.
  *
  * Needs the web app with REVIEW_DEBOUNCE_SECONDS=2 (playwright.config.ts starts
- * it so) and starts its own worker (fake engine, then a failing Claude API).
+ * it so) and starts its own worker (fake engine, then a failing Claude API),
+ * whose insights schedulers and jobs are removed at the end.
  */
 
 const installationId = 930_000_000 + randomInt(1, 9_999_999);
@@ -28,6 +36,12 @@ const repoGithubId = installationId + 1;
 const owner = `e2e-${installationId}`;
 const fullName = `${owner}/checkout`;
 const PR_TITLE = `Promo codes at checkout ${installationId}`;
+/** An error-mode custom check the fake engine evaluates: the buggy total fails it, the fix passes. */
+const CHECK = {
+  name: 'Discount before tax',
+  instructions: 'Never compute `taxed - discount`: subtract the discount before tax.',
+  mode: 'error',
+} as const;
 const pr = mockPullRequest(fullName);
 
 let worker: RunningWorker;
@@ -50,6 +64,8 @@ test.afterAll(async () => {
   await worker?.stop();
   // A failed run must not leave its installation behind (the dashboard tests count the seeded PRs).
   await fetch(`${MOCK_URL}/__mock/installations/${installationId}/uninstall`, { method: 'POST' });
+  // The worker upserts the insights schedulers on start: none may outlive the suite.
+  expect(await clearInsightsQueue()).toEqual({ schedulers: 0, jobs: 0 });
 });
 
 test.beforeEach(async ({ page }) => signIn(page));
@@ -72,6 +88,9 @@ test('installing the app lists the repo as waiting for its first PR', async ({ p
     items: { id: string; fullName: string }[];
   };
   repoId = repos.items.find((r) => r.fullName === fullName)!.id;
+
+  const check = await page.request.post(`/api/repos/${repoId}/checks`, { data: CHECK });
+  expect(check.status()).toBe(201);
 });
 
 test('a buggy PR gets a red check, one summary comment and inline comments', async ({ page }) => {
@@ -90,10 +109,15 @@ test('a buggy PR gets a red check, one summary comment and inline comments', asy
 
   const done = await completedHeadCheck();
   expect(headCheck(done)).toMatchObject({ conclusion: 'failure' });
-  expect(headCheck(done)?.title).toMatch(/^Score \d+\/100, changes needed$/);
+  expect(headCheck(done)?.title).toMatch(/^Score \d+\/100, changes needed · 1 check failed$/);
   expect(done.comments).toHaveLength(1);
   expect(done.comments[0]!.body).toContain('<!-- revo:summary -->');
   expect(done.comments[0]!.body).toContain('Discount applied after tax');
+  // The custom check has its own section in the summary comment, failed at the line it names.
+  const summary = done.comments[0]!.body;
+  expect(summary).toContain('### Custom checks');
+  expect(summary).toMatch(/\|\s*❌\s*\|\s*Discount before tax\s*\|/);
+  expect(summary).toContain('A failed check in error mode fails the Revo check.');
   expect(done.reviewComments.map((c) => c.path).sort()).toEqual([
     'src/checkout/total.ts',
     'src/legacy/report.ts',
@@ -111,6 +135,7 @@ test('a buggy PR gets a red check, one summary comment and inline comments', asy
   await expect(page.getByRole('heading', { name: '2 findings' })).toBeVisible();
   await expect(page.getByText('SQL built from request input')).toBeVisible();
   await expect(page.getByText('Discount applied after tax')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Custom checks/ })).toBeVisible();
 });
 
 test('marking a finding useful updates the precision rate', async ({ page }) => {
@@ -126,14 +151,16 @@ test('marking a finding useful updates the precision rate', async ({ page }) => 
 
   await expect.poll(async () => (await precision()).useful).toBe(before.useful + 1);
   await page.goto('/overview');
-  await expect(page.getByRole('heading', { name: 'Precision · 30d' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Precision · 7 days' })).toBeVisible();
 });
 
 test('changing the model and ignored files changes the next review', async ({ page }) => {
   await page.goto(`/repos/${repoId}/settings`);
   await page.getByText('Haiku 5.5', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'New pattern' }).fill('src/legacy/**');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  // The digest section below has its own "Add" (recipients): use the settings form's.
+  const settings = page.getByRole('form', { name: `Settings for ${fullName}` });
+  await settings.getByRole('textbox', { name: 'New pattern' }).fill('src/legacy/**');
+  await settings.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
 
@@ -188,7 +215,7 @@ test('a $0 budget stops reviews with a neutral "Monthly budget reached" check', 
 
   await page.goto(`/prs/${pullRequestId}`);
   await expect(page.getByRole('heading', { name: 'Skipped: monthly budget reached' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review again' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Review again' })).toHaveAttribute('aria-disabled', 'true');
 
   expect((await patch(20)).ok()).toBe(true);
 });
@@ -243,7 +270,7 @@ test('uninstalling the app deletes the installation, repos, PRs, reviews and fin
     Number(
       execFileSync(
         'psql',
-        [rootEnv().DATABASE_URL!, '-tAc', `SELECT count(*) FROM "${table}" WHERE ${where}`],
+        [process.env.DATABASE_URL!, '-tAc', `SELECT count(*) FROM "${table}" WHERE ${where}`],
         {
           encoding: 'utf8',
         },

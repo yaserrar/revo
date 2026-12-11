@@ -10,6 +10,7 @@ import { computeScore, callCostUsd } from '@revo/review';
 import { DEFAULT_REPO_SETTINGS, type ModelId, type PrState, type Severity } from '@revo/shared';
 import { createPrismaClient } from '../../src/client';
 import { freeTierUsageEntry } from '../../src/free-tier';
+import { assertSeedTarget } from '../../src/seed-guard';
 import type { Prisma } from '../../src/generated/prisma/client';
 import {
   DEMO_ACCESS,
@@ -20,6 +21,8 @@ import {
   DEMO_USER,
   DEMO_USER_LIMITED,
 } from './fixtures';
+import { seedInsights } from './insights';
+import { mulberry32 } from './random';
 import {
   BRANCH_PREFIX,
   FINDINGS,
@@ -31,6 +34,9 @@ import {
   type RepoKey,
 } from './templates';
 
+// Scratch databases only (revo_rate, revo_test, revo_shots or REVO_SEED_ALLOW): the seed wipes Revo's tables.
+assertSeedTarget(process.env.DATABASE_URL);
+
 if (process.env.NODE_ENV === 'production') {
   console.error('Refusing to seed demo data in production.');
   process.exit(1);
@@ -39,15 +45,6 @@ if (process.env.NODE_ENV === 'production') {
 const prisma = createPrismaClient();
 
 // ── deterministic randomness ───────────────────────────────────────────────
-function mulberry32(seed: number) {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const rand = mulberry32(20261121);
 const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
 const between = (min: number, max: number) => Math.round(min + rand() * (max - min));
@@ -417,6 +414,9 @@ async function main() {
     `Seeded ${DEMO_INSTALLATION.accountLogin}: ${DEMO_REPOS.length} repos, ${prCount} PRs, ${reviewCount} reviews, ` +
       `${findingCount} findings, ${feedbackCount} feedback, users ${DEMO_USER.login} and ${DEMO_USER_LIMITED.login}.`,
   );
+
+  // Repo insights, after the PR loop and on their own PRNG: the data above stays the same.
+  await seedInsights({ prisma, now, repoIds, maya: { id: maya.id, login: maya.login } });
 }
 
 main()

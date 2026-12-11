@@ -70,6 +70,11 @@ export const PullRequestPayloadSchema = z.object({
   user: AccountSchema,
   head: z.object({ ref: z.string(), sha: z.string().regex(/^[0-9a-f]{7,64}$/i) }),
   base: z.object({ ref: z.string() }),
+  /** Sizes and activity (in every pull_request event; optional for older or trimmed payloads). */
+  additions: z.number().int().nonnegative().optional(),
+  deletions: z.number().int().nonnegative().optional(),
+  changed_files: z.number().int().nonnegative().optional(),
+  updated_at: z.string().optional(),
 });
 export type PullRequestPayload = z.infer<typeof PullRequestPayloadSchema>;
 

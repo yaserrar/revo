@@ -1,8 +1,24 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyPatch, collectRelatedFiles, filterFiles, parseGitDiff } from '@revo/review';
+import {
+  applyPatch,
+  collectRelatedFiles,
+  fakeEngine,
+  filterFiles,
+  parseGitDiff,
+  reviewChanges,
+} from '@revo/review';
+import { DEFAULT_REPO_SETTINGS } from '@revo/shared';
 import { loadCases } from '../src/cases';
-import { caseVerdict, hits, matches, summarize, type CaseResult } from '../src/metrics';
+import {
+  caseVerdict,
+  hits,
+  matches,
+  rulesProblems,
+  rulesVerdict,
+  summarize,
+  type CaseResult,
+} from '../src/metrics';
 import { renderMarkdown, summaryLines } from '../src/report';
 
 const root = join(import.meta.dirname, '..');
@@ -123,5 +139,88 @@ describe('eval cases', () => {
     expect(await c.readFile('../package.json')).toBeNull();
     const patch = parseGitDiff('diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')[0]!.patch!;
     expect(applyPatch('a\n', patch)).toBe('b\n');
+  });
+});
+
+describe('rules and custom checks cases (eval/cases-rules)', () => {
+  const rulesCases = loadCases(join(root, 'cases-rules'), join(root, 'demo-repo'));
+
+  it('has a rule case and a check case whose patches apply, outside the 15 main cases', () => {
+    expect(rulesCases.map((c) => c.id)).toEqual(['201-rule-timezone', '202-check-console-log']);
+    for (const c of rulesCases) for (const file of c.files) expect(file.newContent).toBeDefined();
+    expect(rulesCases[0]!.rules?.[0]).toMatchObject({ id: 'tz-admin', category: 'data' });
+    expect(rulesCases[1]!.checks?.map((c) => c.mode)).toEqual(['error', 'warning']);
+  });
+
+  it('go as expected with the fake engine: the rule hides the finding, the check fails at its line', async () => {
+    const results: CaseResult[] = [];
+    for (const c of rulesCases) {
+      const outcome = await reviewChanges({
+        pr: { title: c.title, body: c.body },
+        files: c.files,
+        related: [],
+        settings: DEFAULT_REPO_SETTINGS,
+        engine: fakeEngine,
+        readFile: c.readFile,
+        ...(c.rules ? { rules: c.rules } : {}),
+        ...(c.checks ? { checks: c.checks } : {}),
+      });
+      if (outcome.status !== 'done') throw new Error(`${c.id} was not reviewed`);
+      results.push({
+        id: c.id,
+        expected: c.expected,
+        ...(c.expectedChecks ? { expectedChecks: c.expectedChecks } : {}),
+        ...(c.expectedSuppressed ? { expectedSuppressed: c.expectedSuppressed } : {}),
+        findings: outcome.findings,
+        suppressed: outcome.rejected.flatMap((f) =>
+          f.suppressedByRuleId ? [{ ...f, rule: f.suppressedByRuleId }] : [],
+        ),
+        checks: outcome.checks,
+        costUsd: 0,
+        durationMs: 0,
+      });
+    }
+    expect(results.map(rulesProblems)).toEqual([[], []]);
+    expect(results.map(rulesVerdict)).toEqual(['as expected', 'as expected']);
+  });
+
+  it('names what went wrong and reports the cases apart', () => {
+    const base: CaseResult = {
+      id: '9',
+      expected: [],
+      expectedSuppressed: [{ rule: 'r1', file: 'a.ts', lineStart: 10, lineEnd: 10 }],
+      expectedChecks: [
+        { checkId: 'c1', status: 'fail', file: 'a.ts', line: 4 },
+        { checkId: 'c2', status: ['pass', 'not_applicable'] },
+      ],
+      findings: [f('a.ts', 10)],
+      suppressed: [],
+      checks: [
+        { checkId: 'c1', status: 'pass', file: null, line: null },
+        { checkId: 'c2', status: 'not_applicable', file: null, line: null },
+      ],
+      costUsd: 0,
+      durationMs: 0,
+    };
+    expect(rulesProblems(base)).toEqual([
+      '1 finding(s) posted',
+      'rule r1 did not hide the finding at a.ts:10',
+      'check c1 is pass, expected fail',
+      'check c1 points at no file, expected a.ts',
+      'check c1 points at line none, expected 4',
+    ]);
+    expect(rulesVerdict({ ...base, error: 'unavailable: down' })).toBe('failed');
+    expect(summaryLines('fake', summarize([]), [base])).toContain('  rules/checks 0/1 cases as expected');
+    const md = renderMarkdown({
+      startedAt: '2026-12-10T10:00:00.000Z',
+      engine: 'fake',
+      effort: 'high',
+      label: '',
+      runs: [{ model: 'claude-sonnet-5-5', summary: summarize([]), results: [], rules: [base] }],
+    });
+    expect(md).toContain('Rules and custom checks (eval/cases-rules): 0/1 as expected.');
+    expect(md).toContain(
+      '| 9 | not as expected | - | c1: pass<br>c2: not_applicable | 1 finding(s) posted<br>',
+    );
   });
 });

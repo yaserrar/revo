@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '~/lib/utils';
 
 /**
- * A titled card on the editorial grid: mono eyebrow, optional serif heading,
+ * A titled card on the editorial grid: mono eyebrow (12 px), optional serif heading,
  * actions on the right, hairline under the header when `divided`.
  */
 export function Panel({
@@ -40,7 +40,8 @@ export function Panel({
           )}
         >
           <div className="min-w-0 space-y-2">
-            {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+            {/* A section label at 12 px: the shared eyebrow's 11 px is for page-level labels (F21). */}
+            {eyebrow ? <p className="eyebrow text-xs">{eyebrow}</p> : null}
             {title ? (
               <h2 id={labelledBy} className="display text-[1.75rem] leading-tight sm:text-3xl">
                 {title}

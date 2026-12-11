@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./enums": "./src/enums.ts",
+    "./insights": "./src/insights/index.ts",
     "./fixtures": "./prisma/seed/fixtures.ts"
   },
   "scripts": {
@@ -14,7 +15,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=../../.env prisma/seed/index.ts",
-    "db:reset": "prisma migrate reset --force && tsx --env-file-if-exists=../../.env prisma/seed/index.ts",
+    "db:reset": "tsx --env-file-if-exists=../../.env scripts/assert-seed-target.ts && prisma migrate reset --force && tsx --env-file-if-exists=../../.env prisma/seed/index.ts",
     "db:test:prepare": "node scripts/prepare-test-db.mjs",
     "db:studio": "prisma studio",
     "typecheck": "tsc --noEmit",

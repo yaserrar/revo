@@ -42,7 +42,7 @@ export function FixedFindings({
                   {f.title}
                 </span>
               </span>
-              <span className="flex min-w-0 items-center gap-1 font-mono text-[0.6875rem] text-muted-foreground sm:max-w-[45%]">
+              <span className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground sm:max-w-[45%]">
                 <span className="min-w-0 truncate">
                   {f.file} · {formatLines(f.lineStart, f.lineEnd)}
                 </span>

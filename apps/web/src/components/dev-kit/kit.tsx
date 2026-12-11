@@ -3,11 +3,23 @@
 import { Add, Chart, Coin1, DocumentCode, Like1, Refresh2, TaskSquare } from 'iconsax-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { REVIEW_STATUSES, SEVERITIES } from '@revo/shared';
+import Link from 'next/link';
+import {
+  formatMoney,
+  formatPercentValue,
+  METRICS,
+  RANGE_LABELS,
+  REVIEW_STATUSES,
+  SEVERITIES,
+  windowedLabel,
+} from '@revo/shared';
+import { Breadcrumb } from '~/components/layout/breadcrumb';
 import { PageHeader, MetaItem } from '~/components/layout/page-header';
+import { ScoreBars } from '~/components/revo/charts';
 import {
   CategoryChip,
   CheckChip,
+  CheckMark,
   PrStateChip,
   ReviewStatusChip,
   SeverityChip,
@@ -51,25 +63,36 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { Textarea } from '~/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
-import { formatRelative, formatUsd } from '~/lib/format';
-import { FindingsByCategoryChart, ScoreTrendChart } from './kit-charts';
-import { PRS_PER_DAY, SAMPLE_ROWS, SAMPLE_SNIPPET, SCORE_30_DAYS } from './kit-data';
+import { formatRelative } from '~/lib/format';
+import {
+  CostChart,
+  FindingsByCategoryChart,
+  PrecisionChart,
+  ScoreByRepoChart,
+  ScoreTrendChart,
+} from './kit-charts';
+import { HERO_DAYS, HERO_WEEKS, PRS_PER_DAY, SAMPLE_ROWS, SAMPLE_SNIPPET } from './kit-data';
 
 const NOW = new Date('2026-11-21T12:00:00Z');
 
 function Section({
   index,
+  id,
   title,
   description,
   children,
 }: {
   index: string;
+  id?: string;
   title: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-6 border-t border-border py-12 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10">
+    <section
+      id={id}
+      className="scroll-mt-28 grid gap-6 border-t border-border py-12 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10"
+    >
       <div className="space-y-2">
         <p className="eyebrow">{index}</p>
         <h2 className="display text-3xl">{title}</h2>
@@ -128,7 +151,7 @@ const SWATCHES: { group: string; items: [string, string?][] }[] = [
 export function DesignKit() {
   const [date, setDate] = useState<Date | undefined>(new Date('2026-11-14T00:00:00Z'));
   const [threshold, setThreshold] = useState([70]);
-  const [range, setRange] = useState('30d');
+  const [range, setRange] = useState<'7d' | '30d'>('7d');
 
   return (
     <div className="pb-24">
@@ -188,6 +211,32 @@ export function DesignKit() {
               <ScoreDelta from={58} to={72} />
               <ScoreDelta from={88} to={76} />
             </div>
+            <div className="space-y-3">
+              <h3 className="text-[13px] font-medium text-ink-soft">The GitHub check decides red</h3>
+              <div className="flex flex-wrap items-end gap-6">
+                <ScoreDial score={70} size="md" passed={false} blockers={1} threshold={70} />
+                <ScoreDial score={72} size="md" passed={false} blockers={0} threshold={75} />
+                <ScoreDial score={95} size="md" passed checkPassed={false} />
+                <ScoreDial score={60} size="md" passed blockers={0} threshold={50} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+                <span className="inline-flex items-center gap-2">
+                  <ScoreBadge score={70} passed={false} />
+                  <CheckMark passed={false} />
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <ScoreBadge score={84} passed />
+                  <CheckMark passed />
+                </span>
+                <ScoreBadge score={58} passed={false} blockers={1} showLabel />
+                <ScoreDial
+                  score={64}
+                  responsiveSize={{ base: 'sm', sm: 'md' }}
+                  passed={false}
+                  threshold={70}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </Section>
@@ -200,68 +249,87 @@ export function DesignKit() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             emphasis
-            label="Average score · 7d"
+            label={windowedLabel('avgScore', range)}
+            definition={METRICS.avgScore.definition}
             value={88}
             unit="/ 100"
-            delta={<Delta value={4} caption="vs last week" className="[&_span]:text-background/80" />}
+            delta={
+              <Delta
+                value={4}
+                caption={`vs the previous ${range === '7d' ? '7' : '30'} days`}
+                className="[&_span]:text-background/80 dark:[&_span]:text-muted-foreground"
+              />
+            }
             className="sm:col-span-2 lg:col-span-2 lg:row-span-2"
-            footnote="Computed from confirmed findings only"
           >
-            <Sparkline
-              data={SCORE_30_DAYS.map((d) => d.score)}
-              color="var(--background)"
-              className="h-36 sm:h-44"
+            <ScoreBars
+              buckets={range === '7d' ? HERO_DAYS : HERO_WEEKS}
+              bucket={range === '7d' ? 'day' : 'week'}
+              span={RANGE_LABELS[range]}
+              threshold={70}
+              surface="raised"
             />
           </StatCard>
           <StatCard
-            label="PRs this week"
+            label={windowedLabel('prsReviewed', range)}
+            definition={METRICS.prsReviewed.definition}
             value={34}
             icon={<TaskSquare className="size-[18px]" />}
-            delta={<Delta value={6} caption="vs last week" />}
+            delta={<Delta value={6} caption="vs the previous 7 days" />}
+            footnote="PRs reviewed per day · 41 review runs"
           >
             <Sparkline data={PRS_PER_DAY} />
           </StatCard>
           <StatCard
-            label="Precision"
-            value={91}
+            label={windowedLabel('precision', range)}
+            definition={METRICS.precision.definition}
+            value={formatPercentValue(42 / 46)}
             unit="%"
+            unitSize="full"
             icon={<Like1 className="size-[18px]" />}
-            footnote="42 useful · 4 wrong"
+            footnote="voted useful · 42 of 46 votes"
           >
-            <Meter value={91} max={100} label="Findings marked useful" />
+            <Meter value={42} max={46} label="Findings voted useful" />
           </StatCard>
           <StatCard
-            label="Spent · Nov"
-            value={formatUsd(8.49)}
+            label="Spent · November"
+            definition={METRICS.spentMonth.definition}
+            value={formatMoney(8.49)}
             icon={<Coin1 className="size-[18px]" />}
-            footnote="of $60.00 across 3 repos"
+            footnote={`of ${formatMoney(60)} across 3 repos`}
           >
             <Meter value={8.49} max={60} kind="budget" label="Spent against budget" />
           </StatCard>
           <StatCard
-            label="Cost per PR"
-            value={formatUsd(0.11)}
+            label={windowedLabel('costPerPr', range)}
+            definition={METRICS.costPerPr.definition}
+            value={formatMoney(0.11)}
             icon={<Chart className="size-[18px]" />}
-            delta={<Delta value={-2} suffix="¢" upIsGood={false} caption="vs October" />}
+            delta={<Delta value={-2} suffix="¢" upIsGood={false} caption="vs the previous 7 days" />}
           />
         </div>
         <div className="mt-4 rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="eyebrow">Average score · 30 days</h3>
-              <p className="display mt-2 text-3xl">Trending up</p>
+              <h3 className="text-[13px] font-medium text-ink-soft">Average score per day · 30 days</h3>
+              <p className="display mt-2 text-3xl">Up 4 points vs the previous 30 days</p>
             </div>
             <ToggleGroup
               type="single"
               value={range}
-              onValueChange={(v) => v && setRange(v)}
+              onValueChange={(v) => {
+                if (v === '7d' || v === '30d') setRange(v);
+              }}
               variant="outline"
               size="sm"
-              aria-label="Range"
+              aria-label="Window of the tiles"
             >
-              <ToggleGroupItem value="7d">7d</ToggleGroupItem>
-              <ToggleGroupItem value="30d">30d</ToggleGroupItem>
-              <ToggleGroupItem value="90d">90d</ToggleGroupItem>
+              <ToggleGroupItem value="7d" aria-label="7 days">
+                7d
+              </ToggleGroupItem>
+              <ToggleGroupItem value="30d" aria-label="30 days">
+                30d
+              </ToggleGroupItem>
             </ToggleGroup>
           </div>
           <ScoreTrendChart />
@@ -301,6 +369,11 @@ export function DesignKit() {
             {REVIEW_STATUSES.map((s) => (
               <ReviewStatusChip key={s} status={s} skipReason={s === 'skipped' ? 'budget' : null} />
             ))}
+            <ReviewStatusChip status="running" stale />
+            <span className="inline-flex items-center gap-3 pl-2">
+              <CheckMark passed />
+              <CheckMark passed={false} />
+            </span>
           </div>
         </div>
       </Section>
@@ -320,12 +393,31 @@ export function DesignKit() {
 
       <Section
         index="05"
+        id="charts"
         title="Charts"
-        description="Thin lines, recessive grid, mono ticks. Categories keep their colour everywhere."
+        description="Straight lines that break where there is no data, bars from zero, a sample size on every point. One tab stop per chart: arrows read the points."
       >
-        <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
-          <h3 className="eyebrow mb-5">Findings by category · weekly</h3>
-          <FindingsByCategoryChart />
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6 md:col-span-2">
+            <h3 className="mb-5 text-[13px] font-medium text-ink-soft">Average score per repo · 5 weeks</h3>
+            <ScoreByRepoChart />
+          </div>
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
+            <h3 className="mb-5 text-[13px] font-medium text-ink-soft">Precision · 5 weeks</h3>
+            <PrecisionChart />
+          </div>
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
+            <h3 className="mb-5 text-[13px] font-medium text-ink-soft">Spent per day · 7 days</h3>
+            <CostChart />
+          </div>
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
+            <h3 className="mb-5 text-[13px] font-medium text-ink-soft">Findings by category · 4 weeks</h3>
+            <FindingsByCategoryChart />
+          </div>
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
+            <h3 className="mb-5 text-[13px] font-medium text-ink-soft">Average score per day · 7 days</h3>
+            <ScoreBars buckets={HERO_DAYS} bucket="day" threshold={70} surface="card" />
+          </div>
         </div>
       </Section>
 
@@ -335,21 +427,24 @@ export function DesignKit() {
         description="Pull requests, scored. Numbers in serif, metadata in mono."
       >
         <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-card">
-          <Table>
+          <Table fade label="Sample pull requests" className="min-w-[34rem]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="eyebrow h-11 w-24 pl-5">Score</TableHead>
-                <TableHead className="eyebrow">Pull request</TableHead>
-                <TableHead className="eyebrow hidden md:table-cell">Findings</TableHead>
-                <TableHead className="eyebrow hidden sm:table-cell">State</TableHead>
-                <TableHead className="eyebrow pr-5 text-right">Reviewed</TableHead>
+                <TableHead className="h-11 w-28 pl-5">Score</TableHead>
+                <TableHead>Pull request</TableHead>
+                <TableHead>Findings</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead className="pr-5 text-right">Reviewed</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {SAMPLE_ROWS.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="py-4 pl-5">
-                    <ScoreBadge score={r.score} />
+                    <span className="inline-flex items-center gap-2">
+                      <ScoreBadge score={r.score} passed={r.passed} />
+                      <CheckMark passed={r.passed} />
+                    </span>
                   </TableCell>
                   <TableCell className="max-w-0 min-w-48 whitespace-normal">
                     <p className="truncate font-medium">{r.title}</p>
@@ -358,14 +453,14 @@ export function DesignKit() {
                       {r.repo} · #{r.number} · {r.author}
                     </p>
                   </TableCell>
-                  <TableCell className="hidden md:table-cell">
+                  <TableCell>
                     {r.status === 'running' ? (
                       <ReviewStatusChip status="running" />
                     ) : (
                       <SeverityTally counts={r.counts} />
                     )}
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell">
+                  <TableCell>
                     <PrStateChip state={r.state} />
                   </TableCell>
                   <TableCell className="pr-5 text-right font-mono text-xs whitespace-nowrap text-muted-foreground">
@@ -568,6 +663,85 @@ export function DesignKit() {
             src/api/orders.ts · lines 44–52 · a9c4f2d · $0.18
           </p>
           <p className="eyebrow">Eyebrow · mono · tracked uppercase</p>
+        </div>
+      </Section>
+
+      <Section
+        index="11"
+        id="touch"
+        title="Navigation and touch"
+        description="Breadcrumbs above repo and PR titles. On a touch screen every small control gets a 44 px hit area without moving anything."
+      >
+        <div className="space-y-8">
+          <Breadcrumb
+            items={[
+              { label: 'Repos', href: '/dev/kit#touch' },
+              { label: 'northwind-labs' },
+              { label: 'storefront' },
+            ]}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm">
+              Small
+            </Button>
+            <Button variant="outline" size="xs">
+              Extra small
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Add a rule">
+              <Add />
+            </Button>
+            <ToggleGroup type="single" defaultValue="7d" variant="outline" size="sm" aria-label="Window">
+              <ToggleGroupItem value="7d" aria-label="7 days">
+                7d
+              </ToggleGroupItem>
+              <ToggleGroupItem value="30d" aria-label="30 days">
+                30d
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <Tabs defaultValue="summary">
+            <TabsList variant="line">
+              <TabsTrigger value="summary" className="pointer-coarse:min-h-11">
+                Summary
+              </TabsTrigger>
+              <TabsTrigger value="settings" className="pointer-coarse:min-h-11">
+                Settings
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="summary" className="pt-4 text-sm text-muted-foreground">
+              The underline of the active tab stays drawn with a coarse pointer.
+            </TabsContent>
+            <TabsContent value="settings" className="pt-4 text-sm text-muted-foreground">
+              Tabs grow to 44 px on touch screens instead of using a hit area.
+            </TabsContent>
+          </Tabs>
+          <ul className="overflow-hidden rounded-3xl border border-border bg-card shadow-card">
+            {SAMPLE_ROWS.slice(0, 2).map((r) => (
+              <li
+                key={r.id}
+                className="relative flex items-center gap-4 border-b border-border px-5 py-4 last:border-0 hover:bg-muted/50"
+              >
+                <ScoreBadge score={r.score} passed={r.passed} />
+                <div className="min-w-0">
+                  <Link
+                    href="/dev/kit#touch"
+                    className="block truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
+                  >
+                    {r.title}
+                  </Link>
+                  <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                    <Link
+                      href="/dev/kit#charts"
+                      className="hit-area relative z-10 text-foreground underline-offset-4 hover:underline"
+                    >
+                      {r.repo}
+                    </Link>{' '}
+                    · #{r.number} · {r.author}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </Section>
     </div>

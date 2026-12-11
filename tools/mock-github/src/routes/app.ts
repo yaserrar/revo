@@ -2,6 +2,7 @@ import {
   MOCK_APP_ID,
   MOCK_APP_SLUG,
   MockError,
+  mockUserId,
   type MockAppState,
   type MockPull,
   type MockRepo,
@@ -10,8 +11,8 @@ import type { MockRequest, MockResponse, MockRoute } from '../router';
 
 /**
  * REST endpoints a GitHub App calls (api.github.com), exactly the ones Revo
- * uses: installation tokens, pull requests and their files, file contents,
- * check runs, issue comments, PR reviews and review comments.
+ * uses: installation tokens, the repository, pull requests, their files and
+ * reviews, file contents, check runs, issue comments, PR reviews and review comments.
  */
 
 type Json = Record<string, unknown>;
@@ -147,8 +148,33 @@ export function appRoutes(state: MockAppState): MockRoute[] {
     },
     {
       method: 'GET',
+      path: '/repos/:owner/:repo',
+      handler: (req) => ({ json: state.repositoryPayload(repoFor(state, req)) }),
+    },
+    {
+      method: 'GET',
       path: '/repos/:owner/:repo/pulls/:number',
       handler: (req) => ({ json: state.pullPayload(pullFor(state, req).pull) }),
+    },
+    {
+      method: 'GET',
+      path: '/repos/:owner/:repo/pulls/:number/reviews',
+      handler: (req) => {
+        const { repo, pull } = pullFor(state, req);
+        return page(
+          req,
+          state.reviews
+            .filter((r) => r.repoId === repo.id && r.number === pull.number)
+            .map((r) => ({
+              id: r.id,
+              user: r.user.type === 'Bot' ? state.bot : { ...r.user, id: mockUserId(r.user.login) },
+              state: r.state,
+              commit_id: r.commitId,
+              body: r.body,
+              ...(r.submittedAt ? { submitted_at: r.submittedAt } : {}),
+            })),
+        );
+      },
     },
     {
       method: 'GET',
@@ -364,6 +390,9 @@ export function appRoutes(state: MockAppState): MockRoute[] {
           commitId,
           event: str(b.event) ?? 'COMMENT',
           body: str(b.body) ?? '',
+          user: { login: state.bot.login, type: 'Bot' as const },
+          state: 'COMMENTED',
+          submittedAt: new Date().toISOString(),
         };
         state.reviews.push(review);
         for (const c of comments) {
@@ -414,6 +443,7 @@ export function appRoutes(state: MockAppState): MockRoute[] {
             return {
               id: t.id,
               isResolved: t.isResolved,
+              resolvedBy: state.threadResolver(t.commentId),
               comments: {
                 nodes: [
                   {

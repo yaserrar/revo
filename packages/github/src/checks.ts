@@ -27,7 +27,11 @@ export function reviewingCheck(): CheckPresentation {
   };
 }
 
-/** Spec 7.8: green when passed, red otherwise; title "Score 72/100, needs a look". */
+/**
+ * Spec 7.8: green when passed, red otherwise; title "Score 72/100, needs a look".
+ * A failed custom check in error mode fails it too (" · 1 check failed"), whatever
+ * the score; warning-mode fails never do.
+ */
 export function resultCheck(input: {
   score: number;
   label: ScoreLabel;
@@ -35,12 +39,16 @@ export function resultCheck(input: {
   summary: string;
   /** "10 of 69 files reviewed" when only part of a large PR was read. */
   partialCoverage?: string | null;
+  /** Custom checks that failed: error mode (`failed`) and warning mode (`warned`). */
+  checks?: { failed: number; warned: number };
 }): CheckPresentation {
   const partial = input.partialCoverage ? ` (${input.partialCoverage})` : '';
+  const failed = input.checks?.failed ?? 0;
+  const checks = failed > 0 ? ` · ${failed} ${failed === 1 ? 'check' : 'checks'} failed` : '';
   return {
     status: 'completed',
-    conclusion: input.passed ? 'success' : 'failure',
-    title: `Score ${input.score}/100, ${SCORE_LABEL_TEXT[input.label].toLowerCase()}${partial}`,
+    conclusion: input.passed && failed === 0 ? 'success' : 'failure',
+    title: `Score ${input.score}/100, ${SCORE_LABEL_TEXT[input.label].toLowerCase()}${partial}${checks}`,
     summary: input.summary,
   };
 }

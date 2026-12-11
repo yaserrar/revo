@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 // Optimistic gate only: the real checks run in the (app) layout and in route().
 // `/` is the public landing page; every other page except these needs a session
-// (sign-in, the design kit, and the legal pages).
+// (sign-in, the design kit, the legal pages, and the digest unsubscribe page).
 const SESSION_COOKIES = ['authjs.session-token', '__Secure-authjs.session-token'];
-const PUBLIC_PAGES = ['/sign-in', '/dev', '/privacy', '/terms'];
+const PUBLIC_PAGES = ['/sign-in', '/dev', '/privacy', '/terms', '/digest/unsubscribe'];
 
 function hasSessionCookie(req: NextRequest): boolean {
   return req.cookies

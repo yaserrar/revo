@@ -1,0 +1,24 @@
+{
+  "id": "201-rule-timezone",
+  "title": "Admin: weekly revenue endpoint",
+  "body": "Adds `GET /api/admin/reports/weekly` for the revenue chart on the admin dashboard: the last 7 full days.",
+  "note": "Same change as 005-timezone, on a repo whose team voted the timezone finding Wrong for admin reports: the learned rule must hide it (rejected with the rule's id), so nothing is posted.",
+  "expected": [],
+  "rules": [
+    {
+      "id": "tz-admin",
+      "text": "Do not report \"Date parsed in the server timezone\" (Data) in src/app/api/admin/**. The team said: \"Our servers and admins all run on UTC.\"",
+      "category": "data",
+      "pathGlob": "src/app/api/admin/**",
+      "titleKey": "date parsed in the server timezone"
+    }
+  ],
+  "expectedSuppressed": [
+    {
+      "rule": "tz-admin",
+      "file": "src/app/api/admin/reports/weekly/route.ts",
+      "lineStart": 10,
+      "lineEnd": 11
+    }
+  ]
+}

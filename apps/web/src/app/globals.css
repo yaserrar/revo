@@ -107,6 +107,11 @@
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Tablet breakpoint (900px): `tablet:` / `max-tablet:` (tables switch to cards below it). */
+@theme {
+  --breakpoint-tablet: 56.25rem;
+}
+
 :root {
   --radius: 0.75rem;
 
@@ -120,7 +125,7 @@
   --paper-sunken: #f3f1ec;
   --hairline: #ece8e0;
   --ink-soft: #3d3934;
-  --glass: rgb(255 254 251 / 0.72);
+  --glass: rgb(255 254 251 / 0.86);
   --scrim: rgb(28 26 23 / 0.28);
 
   --primary: #1c1a17;
@@ -133,7 +138,8 @@
   --accent-foreground: #1c1a17;
   --destructive: #b0301f;
   --border: #e5e0d6;
-  --input: #d9d3c7;
+  /* ≥ 3:1 against --card and --background (field and switch boundaries). */
+  --input: #979084;
   --ring: #2b3bff;
 
   --accent-brand: #2b3bff;
@@ -204,9 +210,10 @@
   /* ink */
   --background: #121110;
   --foreground: #edeae3;
-  --card: #1a1917;
+  /* One step above the background, so cards read as raised. */
+  --card: #1d1c1a;
   --card-foreground: #edeae3;
-  --popover: #1e1c1a;
+  --popover: #22201e;
   --popover-foreground: #edeae3;
   --paper-sunken: #0d0c0b;
   --hairline: #24221f;
@@ -294,11 +301,13 @@
     text-rendering: optimizeLegibility;
     min-height: 100dvh;
     overflow-x: clip;
+    position: relative;
   }
-  /* Paper grain: a fixed SVG noise layer, under all content, never intercepts clicks. */
+  /* Paper grain: an SVG noise layer over the whole page (not fixed: a fixed layer covers only
+     the first screen of a full-page capture), under all content, never intercepts clicks. */
   body::before {
     content: '';
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
@@ -316,6 +325,12 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  /* hit-area anchors its ::before box; in the base layer so absolute/fixed utilities still win. */
+  @media (pointer: coarse) {
+    .hit-area {
+      position: relative;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -347,4 +362,40 @@
     @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
   }
   /* Shiki tokens carry both themes as CSS variables. */
+}
+
+/*
+ * 44px touch target on coarse pointers without changing layout: a centred
+ * ::before box (the element becomes position: relative, see the base layer). Never on the switch (its own after: area), tabs (min-h-11)
+ * or whole-row overlay links (after:inset-0).
+ */
+@utility hit-area {
+  @media (pointer: coarse) {
+    &::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+/* Small Bulk icons: the faint secondary layer gets enough weight to read as a shape. */
+@utility icon-crisp {
+  & [opacity] {
+    opacity: 0.7;
+  }
+}
+
+/*
+ * Horizontal scroller with a fade on the right edge while more content waits
+ * there. `useOverflowFade` (components/ui/table.tsx) sets data-overflow-end.
+ */
+@utility overflow-fade {
+  &[data-overflow-end] {
+    mask-image: linear-gradient(to right, black calc(100% - 2.5rem), transparent);
+  }
 }

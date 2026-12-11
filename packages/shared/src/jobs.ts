@@ -85,3 +85,107 @@ export function reviewJobAddOptions(payload: ReviewJobPayload, debounceMs: numbe
     },
   };
 }
+
+// ── Insights queue (docs/specs/repo-insights.md §6.6) ───────────────────────
+
+/** BullMQ queue for repo insights: daily ticks, snapshots, scans, flow syncs and digests. */
+export const INSIGHTS_QUEUE = 'insights';
+
+const ScanTriggerSchema = z.enum(['schedule', 'manual']);
+
+export const InsightsJobPayloadSchema = z.discriminatedUnion('kind', [
+  /** Daily scheduler (03:00 UTC): fans out snapshot, scan and flow-sync jobs per repo. */
+  z.object({ kind: z.literal('daily-tick') }),
+  /** Hourly scheduler: enqueues the weekly digests due now. */
+  z.object({ kind: z.literal('digest-tick') }),
+  z.object({
+    kind: z.literal('snapshot'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    /** UTC day, YYYY-MM-DD. */
+    day: z.string(),
+  }),
+  z.object({
+    kind: z.literal('scan'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    installationGithubId: z.number(),
+    repoFullName: z.string(),
+    trigger: ScanTriggerSchema,
+  }),
+  z.object({
+    kind: z.literal('flow-sync'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    installationGithubId: z.number(),
+    repoFullName: z.string(),
+  }),
+  z.object({
+    kind: z.literal('digest'),
+    repoId: z.string(),
+    repoGithubId: z.number(),
+    /** ISO week, e.g. 2026-W50 (`isoWeek`). */
+    week: z.string(),
+    /** Present for "Send a test": one address (email channel) or the saved Slack webhook. */
+    test: z.object({ email: z.string().email().optional(), requestedByUserId: z.string() }).optional(),
+  }),
+]);
+export type InsightsJobPayload = z.infer<typeof InsightsJobPayloadSchema>;
+export type InsightsJobKind = InsightsJobPayload['kind'];
+/** A job about one repo (everything but the scheduler ticks). */
+export type InsightsRepoJobPayload = Exclude<InsightsJobPayload, { kind: 'daily-tick' | 'digest-tick' }>;
+
+/** Prefix of every insights job id of a repo (purged on uninstall and repo removal). */
+export const insightsJobIdPrefix = (repoGithubId: number): string => `insights-${repoGithubId}-`;
+
+/** `2026-12-10` or a Date → `20261210` (UTC). */
+function compactDay(day: string | Date): string {
+  const iso = typeof day === 'string' ? day : day.toISOString();
+  return iso.slice(0, 10).replaceAll('-', '');
+}
+
+/**
+ * Job id of a repo job. Ticks come from `upsertJobScheduler`, which assigns its
+ * own ids. Deterministic per day (snapshot, scan, flow) or per ISO week
+ * (digest), so retries and several workers never run one twice. Pass a nonce
+ * for "Refresh now" (snapshot and scan get `-manual-<nonce>`) and for a digest
+ * test (`now` stands in when it is missing). No ":" (BullMQ refuses it).
+ *
+ * snapshot `insights-<repo>-snapshot-<YYYYMMDD>[-manual-<nonce>]`, scan
+ * `insights-<repo>-scan-<YYYYMMDD>[-manual-<nonce>]` (the day is today's UTC day),
+ * flow `insights-<repo>-flow-<YYYYMMDD>`, digest `insights-<repo>-digest-<week>`,
+ * test `insights-<repo>-digesttest-<nonce>`.
+ */
+export function insightsJobId(p: InsightsRepoJobPayload, nonce?: string, now: Date = new Date()): string {
+  const prefix = insightsJobIdPrefix(p.repoGithubId);
+  const manual = nonce ? `-manual-${nonce}` : '';
+  switch (p.kind) {
+    case 'snapshot':
+      return `${prefix}snapshot-${compactDay(p.day)}${manual}`;
+    case 'scan':
+      return `${prefix}scan-${compactDay(now)}${manual}`;
+    case 'flow-sync':
+      return `${prefix}flow-${compactDay(now)}`;
+    case 'digest':
+      return p.test ? `${prefix}digesttest-${nonce ?? now.getTime()}` : `${prefix}digest-${p.week}`;
+  }
+}
+
+/** Repeatable jobs (BullMQ `upsertJobScheduler` ids). Remove both on teardown under a throwaway prefix. */
+export const INSIGHTS_SCHEDULERS = { daily: 'insights-daily', digest: 'insights-digest' } as const;
+
+/** Cron patterns (UTC) of the two schedulers. */
+export const INSIGHTS_SCHEDULE = {
+  /** Snapshots of yesterday, scans older than 20 h, flow reviews sync. */
+  daily: { pattern: '0 3 * * *', tz: 'UTC' },
+  /** Weekly digests due this hour. */
+  digest: { pattern: '0 * * * *', tz: 'UTC' },
+} as const;
+
+/** 1 try + 2 retries with exponential backoff from 30 s; history kept like review jobs. */
+export const INSIGHTS_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential' as const, delay: 30_000 },
+  removeOnComplete: { age: 7 * 86_400, count: 1000 },
+  removeOnFail: { age: 30 * 86_400 },
+};

@@ -12,9 +12,11 @@ export type BudgetDto = {
 /** A row of the Repos table. */
 export type RepoRowDto = RepoDto & {
   model: string;
+  /** PRs with at least one finished review in `resolveWindow('30d')` (METRICS.prsReviewed). */
   prsReviewed: number;
-  /** Average score of done reviews in the last 30 days. */
+  /** Mean score of finished reviews in the same 30-day window, rounded; null without one. */
   avgScore: number | null;
+  /** Newest review of any status and age; null until the first PR is reviewed. */
   lastReviewAt: string | null;
   budget: BudgetDto;
 };

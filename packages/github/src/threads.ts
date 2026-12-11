@@ -14,6 +14,11 @@ export type ReviewThreadState = {
   commentId: number;
   /** One entry per person and reaction; bots and organisations are left out. */
   reactions: { content: ReactionContent; userId: number; login: string }[];
+  /**
+   * Who resolved the thread (null while unresolved, and when GitHub does not
+   * say, e.g. a deleted account). `databaseId` is the GitHub user id.
+   */
+  resolvedBy: { login: string; databaseId: number | null } | null;
 };
 
 /** Threads read per page, and reactors per reaction (a 👍 from more than 50 people is still a 👍). */
@@ -31,6 +36,7 @@ query RevoReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: 
         nodes {
           id
           isResolved
+          resolvedBy { login databaseId }
           comments(first: 1) {
             nodes {
               databaseId
@@ -56,6 +62,7 @@ type ThreadsResponse = {
         nodes: ({
           id: string;
           isResolved: boolean;
+          resolvedBy: { login: string; databaseId: number | null } | null;
           comments: {
             nodes: ({
               databaseId: number | null;
@@ -111,6 +118,10 @@ export async function listReviewThreads(
         isResolved: node.isResolved,
         commentId: first.databaseId,
         reactions,
+        resolvedBy:
+          node.isResolved && node.resolvedBy?.login
+            ? { login: node.resolvedBy.login, databaseId: node.resolvedBy.databaseId ?? null }
+            : null,
       });
     }
     if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) break;

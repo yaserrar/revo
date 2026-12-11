@@ -1,6 +1,6 @@
 'use client';
 
-import { Status } from 'iconsax-react';
+import { Ranking } from 'iconsax-react';
 import { useState } from 'react';
 import { SCORE_BANDS, SCORE_LABEL_TEXT } from '@revo/shared';
 import { Button } from '~/components/ui/button';
@@ -27,20 +27,24 @@ export function ScoreFilter({ value, onChange }: { value: Range; onChange: (rang
         <Button
           variant="outline"
           size="sm"
+          aria-label={active ? `Score filter, ${value.min ?? 0} to ${value.max ?? 100}` : 'Score filter'}
           className={cn('h-9 gap-1.5 border-dashed', active && 'border-solid border-foreground/30')}
         >
-          <Status className="size-4" />
+          <Ranking className="icon-crisp size-4" />
           Score
           {active ? (
-            <span className="ml-1 border-l border-border pl-2 font-mono text-[0.6875rem]">
-              {value.min ?? 0}–{value.max ?? 100}
+            <span className="tabular flex items-center gap-1 text-ink-soft">
+              <span aria-hidden="true">·</span>
+              <span className="text-foreground">
+                {value.min ?? 0}–{value.max ?? 100}
+              </span>
             </span>
           ) : null}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 space-y-5" align="start">
         <div className="flex items-baseline justify-between">
-          <p className="eyebrow">Score range</p>
+          <p className="text-sm font-medium text-ink-soft">Score range</p>
           <p className="display tabular text-2xl" aria-live="polite">
             {draft[0]}–{draft[1]}
           </p>
@@ -56,6 +60,7 @@ export function ScoreFilter({ value, onChange }: { value: Range; onChange: (rang
             onChange({ min: min === 0 ? null : min, max: max === 100 ? null : max });
           }}
           aria-label="Score range"
+          thumbLabel={['Minimum score', 'Maximum score']}
         />
         <div className="grid gap-1.5">
           {PRESETS.map((p) => (

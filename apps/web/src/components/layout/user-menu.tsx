@@ -19,7 +19,7 @@ export function UserMenu({ user, installUrl }: { user: UserDto; installUrl: stri
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="hit-area rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         aria-label="Account menu"
       >
         <UserAvatar login={user.login} name={user.name} src={user.avatarUrl} />

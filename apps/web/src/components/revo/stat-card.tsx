@@ -2,13 +2,16 @@ import type { ReactNode } from 'react';
 import { cn } from '~/lib/utils';
 
 /**
- * Bento tile: mono label, big serif figure, an optional delta, and a slot for
- * a sparkline, meter or note. Size it with grid spans from the page.
+ * Bento tile: a sentence-case label, big serif figure, an optional delta, and
+ * a slot for a sparkline, meter or note. Size it with grid spans from the page.
+ * The `emphasis` tile is ink on paper in light and a raised card in dark.
  */
 export function StatCard({
   label,
+  definition,
   value,
   unit,
+  unitSize = 'small',
   delta,
   icon,
   footnote,
@@ -16,10 +19,15 @@ export function StatCard({
   emphasis = false,
   className,
 }: {
+  /** States its window: "Average score · 7 days". */
   label: string;
+  /** The metric's definition (`METRICS[key].definition`), shown as the label's tooltip. */
+  definition?: string;
   value: ReactNode;
-  /** Small mono suffix after the number (e.g. "/ 100", "%"). */
+  /** Suffix after the number (e.g. "/ 100", "%"). */
   unit?: string;
+  /** `full` sets the unit at the number's size ("89%"); `small` is the mono suffix ("/ 100"). */
+  unitSize?: 'small' | 'full';
   delta?: ReactNode;
   icon?: ReactNode;
   footnote?: ReactNode;
@@ -33,16 +41,29 @@ export function StatCard({
       className={cn(
         'group relative flex min-w-0 flex-col overflow-hidden rounded-3xl border p-5 sm:p-6',
         emphasis
-          ? 'border-transparent bg-foreground text-background'
+          ? 'border-transparent bg-foreground text-background dark:border-accent-brand/50 dark:bg-card dark:text-foreground dark:shadow-elevated'
           : 'border-border bg-card text-card-foreground shadow-card',
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-3">
-        {/* One line always ("REVIEWED · 7D" never splits); the icon gives way on phones. */}
-        <h3 className={cn('eyebrow whitespace-nowrap', emphasis && 'text-background/70')}>{label}</h3>
+      <div className="flex items-start justify-between gap-3">
+        {/* The label may wrap (it names its window); the icon gives way on phones. */}
+        <h3
+          className={cn(
+            'min-w-0 text-[13px] leading-snug font-medium text-ink-soft',
+            emphasis && 'text-background/75 dark:text-ink-soft',
+          )}
+          title={definition}
+        >
+          {label}
+        </h3>
         {icon ? (
-          <span className={cn('text-muted-foreground max-sm:hidden', emphasis && 'text-background/70')}>
+          <span
+            className={cn(
+              'icon-crisp text-muted-foreground max-sm:hidden',
+              emphasis && 'text-background/70 dark:text-muted-foreground',
+            )}
+          >
             {icon}
           </span>
         ) : null}
@@ -55,9 +76,15 @@ export function StatCard({
           )}
         >
           {value}
+          {unitSize === 'full' ? unit : null}
         </span>
-        {unit ? (
-          <span className={cn('font-mono text-sm text-muted-foreground', emphasis && 'text-background/70')}>
+        {unit && unitSize === 'small' ? (
+          <span
+            className={cn(
+              'font-mono text-sm text-muted-foreground',
+              emphasis && 'text-background/70 dark:text-muted-foreground',
+            )}
+          >
             {unit}
           </span>
         ) : null}
@@ -67,8 +94,10 @@ export function StatCard({
       {footnote ? (
         <p
           className={cn(
-            'mt-4 border-t pt-3 font-mono text-[0.6875rem] text-muted-foreground',
-            emphasis ? 'border-background/15 text-background/70' : 'border-border',
+            'mt-4 border-t pt-3 font-mono text-xs text-muted-foreground',
+            emphasis
+              ? 'border-background/15 text-background/70 dark:border-border dark:text-muted-foreground'
+              : 'border-border',
           )}
         >
           {footnote}
@@ -78,26 +107,36 @@ export function StatCard({
   );
 }
 
-/** "+4 vs last week" with an arrow, toned by whether up is good. */
+/**
+ * "+4 vs last week" with an arrow, toned by whether up is good. `format`
+ * writes the size of the change (money: `formatMoney`); the sign stays here.
+ */
 export function Delta({
   value,
   suffix = '',
   caption,
   upIsGood = true,
+  format = String,
   className,
 }: {
   value: number;
   suffix?: string;
   caption?: string;
   upIsGood?: boolean;
+  format?: (abs: number) => string;
   className?: string;
 }) {
   const good = value === 0 ? null : value > 0 === upIsGood;
   return (
-    <span className={cn('inline-flex items-center gap-1.5 font-mono text-xs', className)}>
-      <span className={cn(good === null ? 'text-muted-foreground' : good ? 'text-good-ink' : 'text-bad-ink')}>
+    <span className={cn('inline-flex flex-wrap items-baseline gap-x-1.5 font-mono text-xs', className)}>
+      <span
+        className={cn(
+          'whitespace-nowrap',
+          good === null ? 'text-muted-foreground' : good ? 'text-good-ink' : 'text-bad-ink',
+        )}
+      >
         {value > 0 ? '↑' : value < 0 ? '↓' : '→'} {value > 0 ? '+' : value < 0 ? '−' : ''}
-        {Math.abs(value)}
+        {format(Math.abs(value))}
         {suffix}
       </span>
       {caption ? <span className="text-muted-foreground">{caption}</span> : null}
