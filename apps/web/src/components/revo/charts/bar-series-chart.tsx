@@ -57,6 +57,7 @@ export function BarSeriesChart({
   countLabel = (n) => `${n} ${n === 1 ? 'review' : 'reviews'}`,
   labels = false,
   threshold = null,
+  integer = false,
   height = 240,
   className,
 }: {
@@ -77,6 +78,8 @@ export function BarSeriesChart({
   labels?: boolean;
   /** A dashed reference line, e.g. a budget. */
   threshold?: { value: number; label: string } | null;
+  /** Whole-number axis ticks (counts). */
+  integer?: boolean;
   height?: number;
   className?: string;
 }) {
@@ -104,7 +107,7 @@ export function BarSeriesChart({
     ...stacks.map((s) => pointValue(r, totalKey(s)) ?? 0),
     ...bars.filter((b) => !b.stackId).map((b) => pointValue(r, b.key) ?? 0),
   ]);
-  const ticks = niceTicks(0, Math.max(0, threshold?.value ?? 0, ...heights));
+  const ticks = niceTicks(0, Math.max(0, threshold?.value ?? 0, ...heights), 5, { integer });
   const top = ticks.at(-1) ?? 1;
   const lastOfStack = new Set(stacks.map((s) => bars.filter((b) => b.stackId === s).at(-1)!.key));
 

@@ -38,6 +38,7 @@ import { describeFailure } from './failure';
 import { syncPullRequestFeedback } from './feedback';
 import { codeSearcher, fetchChangedFiles, headFileReader } from './fetch';
 import { postInlineComments, renderResult, summaryInput } from './publish';
+import { syncPullRequestReviews } from './reviewers';
 import {
   ensureReview,
   lastReviewedSha,
@@ -168,6 +169,10 @@ export async function runReviewJob(
       return { outcome: 'gone' };
     }
     const pr = await syncPullRequest(prisma, repo.id, live);
+    // First human reviews for PR flow (spec 4.2): one request, never fails the review.
+    await syncPullRequestReviews(prisma, octokit, ref, pr).catch((err: unknown) =>
+      log.warn({ pr: live.number, err: errorText(err) }, 'could not read the PR reviews'),
+    );
 
     // A push replaced these commits before they were reviewed (spec 3.3: review the latest).
     for (const old of await supersededReviews(prisma, pr.id, live.headSha)) {

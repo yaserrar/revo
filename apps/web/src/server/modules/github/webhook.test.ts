@@ -170,6 +170,16 @@ describe('POST /api/github/webhook', () => {
       where: { repo: { githubId: BigInt(repoId) }, number: pull.number },
     });
     expect(pr).toMatchObject({ state: 'open', headSha: app.head(pull).sha, author: 'maya-chen' });
+    // PR flow (spec 4.2): sizes and GitHub's updated_at come from the payload.
+    const payload = app.pullPayload(pull);
+    expect(pr).toMatchObject({
+      additions: payload.additions,
+      deletions: payload.deletions,
+      changedFiles: payload.changed_files,
+    });
+    expect(payload.additions).toBeGreaterThan(0);
+    expect(pr.githubUpdatedAt).toBeInstanceOf(Date);
+    expect(Math.abs(pr.githubUpdatedAt!.getTime() - Date.now())).toBeLessThan(60_000);
     const review = await reviewOf(pull);
     expect(review).toMatchObject({ status: 'queued', trigger: 'auto' });
     const checks = checksOf(pull);

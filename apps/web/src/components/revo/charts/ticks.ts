@@ -7,8 +7,14 @@ const STEPS = [1, 2, 2.5, 5, 10, 20, 25, 50];
 /**
  * At most `maxTicks` evenly spaced ticks from a nice step (1, 2, 2.5 or 5 × 10ⁿ)
  * covering [min, max]; the first and last ticks are the ends of the nice domain.
+ * `integer` keeps whole-number steps only (counts: never 0.5 PRs).
  */
-export function niceTicks(min: number, max: number, maxTicks = 5): number[] {
+export function niceTicks(
+  min: number,
+  max: number,
+  maxTicks = 5,
+  { integer = false }: { integer?: boolean } = {},
+): number[] {
   let lo = Math.min(min, max);
   let hi = Math.max(min, max);
   if (lo === hi) {
@@ -19,7 +25,9 @@ export function niceTicks(min: number, max: number, maxTicks = 5): number[] {
   const intervals = Math.max(1, maxTicks - 1);
   const magnitude = 10 ** Math.floor(Math.log10((hi - lo) / intervals));
   for (const m of STEPS) {
-    const step = m * magnitude;
+    const raw = m * magnitude;
+    const step = integer ? Math.round(raw) : raw;
+    if (integer && (step < 1 || Math.abs(step - raw) > 1e-9)) continue;
     const start = Math.floor(lo / step) * step;
     const count = Math.round((Math.ceil(hi / step) * step - start) / step);
     if (count <= intervals) {

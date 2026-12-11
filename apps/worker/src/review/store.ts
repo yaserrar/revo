@@ -28,9 +28,22 @@ function prState(pr: PullRequestInfo): 'open' | 'merged' | 'closed' {
   return pr.merged ? 'merged' : 'closed';
 }
 
+/** Sizes and GitHub activity of a live PR (PR flow, spec 4.2). Never the row's own `updatedAt`. */
+export function pullRequestActivity(
+  pr: Pick<PullRequestInfo, 'additions' | 'deletions' | 'changedFiles' | 'updatedAt'>,
+) {
+  return {
+    additions: pr.additions,
+    deletions: pr.deletions,
+    changedFiles: pr.changedFiles,
+    githubUpdatedAt: new Date(pr.updatedAt),
+  };
+}
+
 /** Creates or refreshes the PR row from GitHub's current view of it. */
 export function syncPullRequest(prisma: PrismaClient, repoId: string, pr: PullRequestInfo) {
   const fields = {
+    ...pullRequestActivity(pr),
     githubId: BigInt(pr.githubId),
     title: pr.title,
     body: pr.body,

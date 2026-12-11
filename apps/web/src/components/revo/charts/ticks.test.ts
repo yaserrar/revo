@@ -29,6 +29,21 @@ describe('niceTicks', () => {
     expect(niceTicks(5, 5)).toEqual([0, 2, 4, 6]);
     expect(niceTicks(-10, 10)).toEqual([-10, -5, 0, 5, 10]);
   });
+
+  it('keeps whole-number steps for counts', () => {
+    expect(niceTicks(0, 2)).toEqual([0, 0.5, 1, 1.5, 2]);
+    expect(niceTicks(0, 2, 5, { integer: true })).toEqual([0, 1, 2]);
+    expect(niceTicks(0, 3, 5, { integer: true })).toEqual([0, 1, 2, 3]);
+    expect(niceTicks(0, 0, 5, { integer: true })).toEqual([0, 1]);
+    expect(niceTicks(0, 9, 5, { integer: true })).toEqual([0, 5, 10]);
+    expect(niceTicks(0, 94, 5, { integer: true })).toEqual([0, 25, 50, 75, 100]);
+    for (const max of [1, 2, 3, 4, 7, 13, 42]) {
+      const ticks = niceTicks(0, max, 5, { integer: true });
+      expect(ticks.every(Number.isInteger)).toBe(true);
+      expect(ticks.at(-1)).toBeGreaterThanOrEqual(max);
+      expect(evenlySpaced(ticks)).toBe(true);
+    }
+  });
 });
 
 describe('scoreAxis', () => {

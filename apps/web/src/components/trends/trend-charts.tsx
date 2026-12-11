@@ -144,6 +144,7 @@ export function FindingsByCategoryChart({ data }: { data: TrendsDto }) {
         stackId: 'findings',
       }))}
       labels
+      integer
       height={240}
     />
   );
